@@ -1,0 +1,118 @@
+package com.amanvilla.materialsstoke
+
+import com.amanvilla.materialsstoke.model.BOOTSTRAP_SUPERVISOR_EMAIL
+import com.amanvilla.materialsstoke.model.MaterialItem
+import com.amanvilla.materialsstoke.model.Site
+import com.amanvilla.materialsstoke.model.StockStatus
+import com.amanvilla.materialsstoke.model.UserRole
+import com.amanvilla.materialsstoke.model.normalizeMaterialKey
+import com.amanvilla.materialsstoke.util.StockSerializer
+import com.amanvilla.materialsstoke.util.WhatsAppShareHelper
+import com.amanvilla.materialsstoke.util.formatQuantity
+import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
+import org.junit.Assert.assertTrue
+import org.junit.Test
+
+class MaterialsStokeUnitTest {
+
+    @Test
+    fun materialStatus_respectsThresholdsAndZeroFloor() {
+        val inStock = MaterialItem(quantity = 51.0, minThreshold = 50.0)
+        val lowBoundary = MaterialItem(quantity = 50.0, minThreshold = 50.0)
+        val lowBelow = MaterialItem(quantity = 12.0, minThreshold = 50.0)
+        val outZero = MaterialItem(quantity = 0.0, minThreshold = 50.0)
+        val outNegativeClamped = MaterialItem(quantity = -4.0, minThreshold = 10.0)
+
+        assertEquals(StockStatus.IN_STOCK, inStock.status)
+        assertEquals(StockStatus.LOW_STOCK, lowBoundary.status)
+        assertEquals(StockStatus.LOW_STOCK, lowBelow.status)
+        assertEquals(StockStatus.OUT_OF_STOCK, outZero.status)
+        assertEquals(StockStatus.OUT_OF_STOCK, outNegativeClamped.status)
+        assertEquals(0.0, outNegativeClamped.safeQuantity, 0.001)
+    }
+
+    @Test
+    fun userRole_permissionsAndParsing() {
+        assertTrue(UserRole.SUPERVISOR.canEdit)
+        assertTrue(UserRole.SUPERVISOR.canManageTeam)
+        assertTrue(UserRole.ENGINEER.canEdit)
+        assertFalse(UserRole.ENGINEER.canManageTeam)
+        assertFalse(UserRole.BUILDER.canEdit)
+        assertFalse(UserRole.BUILDER.canManageTeam)
+
+        assertEquals(UserRole.SUPERVISOR, UserRole.fromString("supervisor"))
+        assertEquals(UserRole.ENGINEER, UserRole.fromString("ENGINEER"))
+        assertEquals(UserRole.BUILDER, UserRole.fromString("unknown"))
+        assertTrue("talpadadiv@gmail.com".equals(BOOTSTRAP_SUPERVISOR_EMAIL, ignoreCase = true))
+    }
+
+    @Test
+    fun duplicateKeyNormalization_collapsesWhitespaceAndCase() {
+        val k1 = normalizeMaterialKey("site-1", "  OPC  53   Cement ")
+        val k2 = normalizeMaterialKey("site-1", "opc 53 cement")
+        assertEquals(k1, k2)
+    }
+
+    @Test
+    fun formatQuantity_stripsTrailingZeros() {
+        assertEquals("50", formatQuantity(50.0))
+        assertEquals("12.5", formatQuantity(12.50))
+        assertEquals("0", formatQuantity(-3.0))
+    }
+
+    @Test
+    fun csvExportAndParse_roundTripPreservesQuotedNotes() {
+        val site = Site(id = "s1", name = "Tower A", location = "North Plot")
+        val item = MaterialItem(
+            id = "m1",
+            name = "OPC 53 Cement",
+            category = "Cement & Concrete",
+            siteId = "s1",
+            siteName = "Tower A",
+            quantity = 120.5,
+            unit = "Bags",
+            minThreshold = 40.0,
+            notes = "Bay 2, keep \"dry\""
+        )
+
+        val csv = StockSerializer.exportToCsv(listOf(site), listOf(item))
+        val parsed = StockSerializer.parseCsv(csv)
+
+        assertTrue(parsed.errors.isEmpty())
+        assertEquals(1, parsed.sites.size)
+        assertEquals(1, parsed.materials.size)
+        val imported = parsed.materials.first()
+        assertEquals("OPC 53 Cement", imported.name)
+        assertEquals("Tower A", imported.siteName)
+        assertEquals(120.5, imported.quantity, 0.001)
+        assertEquals("Bay 2, keep \"dry\"", imported.notes)
+    }
+
+    @Test
+    fun whatsAppFormatting_includesRequiredFields() {
+        val item = MaterialItem(
+            id = "m1",
+            name = "TMT Rebar 16mm",
+            category = "Steel & Rebar",
+            siteId = "s1",
+            siteName = "Bridge Pier 4",
+            quantity = 8.0,
+            unit = "Tons",
+            minThreshold = 10.0,
+            notes = "Urgent reorder",
+            updatedByName = "Rohan",
+            updatedAt = System.currentTimeMillis()
+        )
+        val singleReport = WhatsAppShareHelper.formatMaterialReport(item)
+        assertTrue(singleReport.contains("TMT Rebar 16mm"))
+        assertTrue(singleReport.contains("Bridge Pier 4"))
+        assertTrue(singleReport.contains("8 Tons"))
+        assertTrue(singleReport.contains("Low Stock"))
+        assertTrue(singleReport.contains("Urgent reorder"))
+
+        val summary = WhatsAppShareHelper.formatSiteSummaryReport("All Sites", listOf(item))
+        assertTrue(summary.contains("MATERIALS STOKE - SITE SUMMARY"))
+        assertTrue(summary.contains("Low Stock: 1"))
+    }
+}

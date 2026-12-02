@@ -1,0 +1,299 @@
+package com.amanvilla.materialsstoke
+
+import android.os.Bundle
+import androidx.activity.ComponentActivity
+import androidx.activity.compose.setContent
+import androidx.activity.enableEdgeToEdge
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.outlined.Add
+import androidx.compose.material.icons.outlined.Apartment
+import androidx.compose.material.icons.outlined.Inventory2
+import androidx.compose.material.icons.outlined.Settings
+import androidx.compose.material3.CircularProgressIndicator
+import androidx.compose.material3.ExperimentalMaterial3Api
+import androidx.compose.material3.FloatingActionButton
+import androidx.compose.material3.Icon
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.NavigationBar
+import androidx.compose.material3.NavigationBarItem
+import androidx.compose.material3.Scaffold
+import androidx.compose.material3.SnackbarHost
+import androidx.compose.material3.SnackbarHostState
+import androidx.compose.material3.Text
+import androidx.compose.material3.TopAppBar
+import androidx.compose.material3.TopAppBarDefaults
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.unit.dp
+import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import androidx.lifecycle.viewmodel.compose.viewModel
+import com.amanvilla.materialsstoke.model.MainTab
+import com.amanvilla.materialsstoke.ui.MaterialsViewModel
+import com.amanvilla.materialsstoke.ui.components.RoleBadge
+import com.amanvilla.materialsstoke.ui.screens.AuthScreen
+import com.amanvilla.materialsstoke.ui.screens.SitesScreen
+import com.amanvilla.materialsstoke.ui.screens.StockBoardScreen
+import com.amanvilla.materialsstoke.ui.screens.WorkspaceScreen
+import com.amanvilla.materialsstoke.ui.theme.MaterialsStokeTheme
+import com.amanvilla.materialsstoke.util.WhatsAppShareHelper
+
+class MainActivity : ComponentActivity() {
+    override fun onCreate(savedInstanceState: Bundle?) {
+        super.onCreate(savedInstanceState)
+        enableEdgeToEdge()
+        setContent {
+            MaterialsStokeRoot()
+        }
+    }
+}
+
+@OptIn(ExperimentalMaterial3Api::class)
+@Composable
+fun MaterialsStokeRoot(
+    viewModel: MaterialsViewModel = viewModel()
+) {
+    val context = LocalContext.current
+    val themeMode by viewModel.themeMode.collectAsStateWithLifecycle()
+    val session by viewModel.session.collectAsStateWithLifecycle()
+    val authLoading by viewModel.authLoading.collectAsStateWithLifecycle()
+    val authError by viewModel.authError.collectAsStateWithLifecycle()
+    val activeTab by viewModel.activeTab.collectAsStateWithLifecycle()
+
+    val sites by viewModel.sites.collectAsStateWithLifecycle()
+    val allMaterials by viewModel.allMaterials.collectAsStateWithLifecycle()
+    val filteredMaterials by viewModel.filteredMaterials.collectAsStateWithLifecycle()
+    val kpi by viewModel.stockKpi.collectAsStateWithLifecycle()
+    val teamMembers by viewModel.teamMembers.collectAsStateWithLifecycle()
+
+    val selectedSiteId by viewModel.selectedSiteId.collectAsStateWithLifecycle()
+    val searchQuery by viewModel.searchQuery.collectAsStateWithLifecycle()
+    val statusFilter by viewModel.statusFilter.collectAsStateWithLifecycle()
+    val sortOption by viewModel.sortOption.collectAsStateWithLifecycle()
+    val isSyncing by viewModel.isSyncing.collectAsStateWithLifecycle()
+
+    val snackbarHostState = remember { SnackbarHostState() }
+    var showAddMaterialDialog by remember { mutableStateOf(false) }
+    var showAddSiteDialog by remember { mutableStateOf(false) }
+
+    LaunchedEffect(Unit) {
+        viewModel.snackbarEvents.collect { msg ->
+            snackbarHostState.showSnackbar(msg)
+        }
+    }
+
+    MaterialsStokeTheme(themeMode = themeMode) {
+        val currentSession = session
+
+        if (currentSession == null) {
+            if (authLoading && viewModel.isFirebaseConfigured) {
+                Box(
+                    modifier = Modifier.fillMaxSize(),
+                    contentAlignment = Alignment.Center
+                ) {
+                    Column(
+                        horizontalAlignment = Alignment.CenterHorizontally,
+                        verticalArrangement = Arrangement.spacedBy(12.dp)
+                    ) {
+                        CircularProgressIndicator()
+                        Text(
+                            text = "Loading Materials Stoke...",
+                            style = MaterialTheme.typography.bodyMedium
+                        )
+                    }
+                }
+            } else {
+                AuthScreen(
+                    isFirebaseConfigured = viewModel.isFirebaseConfigured,
+                    isLoading = authLoading,
+                    authError = authError,
+                    onClearError = viewModel::clearAuthError,
+                    onSignIn = viewModel::signInWithEmail,
+                    onRegister = viewModel::registerWithEmail,
+                    onContinueDemo = { role -> viewModel.continueInDemoMode(role) }
+                )
+            }
+        } else {
+            val canEdit = currentSession.role.canEdit
+
+            Scaffold(
+                containerColor = MaterialTheme.colorScheme.background,
+                snackbarHost = { SnackbarHost(hostState = snackbarHostState) },
+                topBar = {
+                    TopAppBar(
+                        colors = TopAppBarDefaults.topAppBarColors(
+                            containerColor = MaterialTheme.colorScheme.surface,
+                            titleContentColor = MaterialTheme.colorScheme.onSurface
+                        ),
+                        title = {
+                            Column {
+                                Row(
+                                    verticalAlignment = Alignment.CenterVertically,
+                                    horizontalArrangement = Arrangement.spacedBy(8.dp)
+                                ) {
+                                    Text(
+                                        text = "Materials Stoke",
+                                        fontWeight = FontWeight.Bold
+                                    )
+                                    if (isSyncing) {
+                                        CircularProgressIndicator(
+                                            modifier = Modifier.size(14.dp),
+                                            strokeWidth = 2.dp
+                                        )
+                                    }
+                                }
+                                Text(
+                                    text = if (currentSession.isDemo) {
+                                        "Offline Demo • ${sites.size} sites"
+                                    } else {
+                                        "Live Cloud • ${sites.size} sites"
+                                    },
+                                    style = MaterialTheme.typography.labelSmall,
+                                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                                )
+                            }
+                        },
+                        actions = {
+                            RoleBadge(
+                                role = currentSession.role,
+                                modifier = Modifier.padding(end = 12.dp)
+                            )
+                        }
+                    )
+                },
+                bottomBar = {
+                    NavigationBar(
+                        containerColor = MaterialTheme.colorScheme.surface
+                    ) {
+                        NavigationBarItem(
+                            selected = activeTab == MainTab.STOCK,
+                            onClick = { viewModel.setActiveTab(MainTab.STOCK) },
+                            icon = { Icon(Icons.Outlined.Inventory2, contentDescription = null) },
+                            label = { Text(MainTab.STOCK.label) }
+                        )
+                        NavigationBarItem(
+                            selected = activeTab == MainTab.SITES,
+                            onClick = { viewModel.setActiveTab(MainTab.SITES) },
+                            icon = { Icon(Icons.Outlined.Apartment, contentDescription = null) },
+                            label = { Text(MainTab.SITES.label) }
+                        )
+                        NavigationBarItem(
+                            selected = activeTab == MainTab.WORKSPACE,
+                            onClick = { viewModel.setActiveTab(MainTab.WORKSPACE) },
+                            icon = { Icon(Icons.Outlined.Settings, contentDescription = null) },
+                            label = { Text(MainTab.WORKSPACE.label) }
+                        )
+                    }
+                },
+                floatingActionButton = {
+                    if (canEdit && activeTab == MainTab.STOCK) {
+                        FloatingActionButton(
+                            onClick = { showAddMaterialDialog = true },
+                            containerColor = MaterialTheme.colorScheme.primary,
+                            contentColor = MaterialTheme.colorScheme.onPrimary
+                        ) {
+                            Icon(Icons.Outlined.Add, contentDescription = "Add Material")
+                        }
+                    } else if (canEdit && activeTab == MainTab.SITES) {
+                        FloatingActionButton(
+                            onClick = { showAddSiteDialog = true },
+                            containerColor = MaterialTheme.colorScheme.primary,
+                            contentColor = MaterialTheme.colorScheme.onPrimary
+                        ) {
+                            Icon(Icons.Outlined.Add, contentDescription = "Add Site")
+                        }
+                    }
+                }
+            ) { innerPadding ->
+                Box(
+                    modifier = Modifier
+                        .fillMaxSize()
+                        .padding(innerPadding)
+                ) {
+                    when (activeTab) {
+                        MainTab.STOCK -> {
+                            StockBoardScreen(
+                                materials = filteredMaterials,
+                                sites = sites,
+                                kpi = kpi,
+                                selectedSiteId = selectedSiteId,
+                                searchQuery = searchQuery,
+                                statusFilter = statusFilter,
+                                sortOption = sortOption,
+                                canEdit = canEdit,
+                                showAddMaterialDialog = showAddMaterialDialog,
+                                onDismissAddMaterialDialog = { showAddMaterialDialog = false },
+                                onSelectSite = viewModel::setSelectedSiteId,
+                                onSearchQueryChange = viewModel::setSearchQuery,
+                                onStatusFilterChange = viewModel::setStatusFilter,
+                                onSortOptionChange = viewModel::setSortOption,
+                                onAdjustQuantity = viewModel::adjustQuantity,
+                                onSetExactQuantity = viewModel::setExactQuantity,
+                                onSaveMaterial = viewModel::saveMaterial,
+                                onDeleteMaterial = viewModel::deleteMaterial,
+                                onShareMaterialWhatsApp = { item ->
+                                    val report = WhatsAppShareHelper.formatMaterialReport(item)
+                                    WhatsAppShareHelper.shareToWhatsApp(context, report)
+                                }
+                            )
+                        }
+
+                        MainTab.SITES -> {
+                            SitesScreen(
+                                sites = sites,
+                                materials = allMaterials,
+                                canEdit = canEdit,
+                                showAddSiteDialog = showAddSiteDialog,
+                                onDismissAddSiteDialog = { showAddSiteDialog = false },
+                                onOpenSiteStock = { site ->
+                                    viewModel.openSiteOnStockBoard(site.id)
+                                },
+                                onSaveSite = viewModel::saveSite,
+                                onDeleteSite = viewModel::deleteSite
+                            )
+                        }
+
+                        MainTab.WORKSPACE -> {
+                            WorkspaceScreen(
+                                session = currentSession,
+                                sites = sites,
+                                materials = allMaterials,
+                                teamMembers = teamMembers,
+                                themeMode = themeMode,
+                                onThemeModeChange = viewModel::setThemeMode,
+                                onShareFullSummaryWhatsApp = { scopeLabel, scopedMaterials ->
+                                    val report = WhatsAppShareHelper.formatSiteSummaryReport(
+                                        siteLabel = scopeLabel,
+                                        materials = scopedMaterials
+                                    )
+                                    WhatsAppShareHelper.shareToWhatsApp(context, report)
+                                },
+                                onBuildCsvExport = viewModel::buildCsvExport,
+                                onBuildJsonExport = viewModel::buildJsonExport,
+                                onImportParsed = viewModel::importInventory,
+                                onUpdateMemberRole = viewModel::updateMemberRole,
+                                onSwitchDemoRole = { role -> viewModel.continueInDemoMode(role) },
+                                onSignOut = viewModel::signOut,
+                                onShowMessage = viewModel::showMessage
+                            )
+                        }
+                    }
+                }
+            }
+        }
+    }
+}

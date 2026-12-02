@@ -1,0 +1,48 @@
+{
+  "project_info": {
+    "project_number": "597528378871",
+    "project_id": "amanvilla-c7af6",
+    "storage_bucket": "amanvilla-c7af6.firebasestorage.app"
+  },
+  "client": [
+    {
+      "client_info": {
+        "mobilesdk_app_id": "1:597528378871:android:47dee2536568bbb72dc2f2",
+        "android_client_info": {
+          "package_name": "Com.example.Amanvilla"
+        }
+      },
+      "oauth_client": [],
+      "api_key": [
+        {
+          "current_key": "AIzaSyDUY1IToML1ss-VvwvXLMLfd4Mj8S-hkEQ"
+        }
+      ],
+      "services": {
+        "appinvite_service": {
+          "other_platform_oauth_client": []
+        }
+      }
+    },
+    {
+      "client_info": {
+        "mobilesdk_app_id": "1:597528378871:android:2ddee8ca374545472dc2f2",
+        "android_client_info": {
+          "package_name": "com.amanvilla.materialsstoke"
+        }
+      },
+      "oauth_client": [],
+      "api_key": [
+        {
+          "current_key": "AIzaSyDUY1IToML1ss-VvwvXLMLfd4Mj8S-hkEQ"
+        }
+      ],
+      "services": {
+        "appinvite_service": {
+          "other_platform_oauth_client": []
+        }
+      }
+    }
+  ],
+  "configuration_version": "1"
+}
