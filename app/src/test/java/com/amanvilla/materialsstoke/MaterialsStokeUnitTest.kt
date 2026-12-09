@@ -1,5 +1,6 @@
 package com.amanvilla.materialsstoke
 
+import com.amanvilla.materialsstoke.data.NotificationSyncState
 import com.amanvilla.materialsstoke.model.BOOTSTRAP_SUPERVISOR_EMAIL
 import com.amanvilla.materialsstoke.model.MaterialItem
 import com.amanvilla.materialsstoke.model.Site
@@ -171,5 +172,66 @@ class MaterialsStokeUnitTest {
         assertTrue(summary.contains("MATERIALS STOKE - WORK SUMMARY"))
         assertTrue(summary.contains("In Progress: 1"))
         assertTrue(summary.contains("House A-12"))
+    }
+
+    @Test
+    fun notificationFiltering_skipsOwnUpdatesAndOldTimestamps() {
+        val lastSeen = 1_000L
+        val works = listOf(
+            WorkAssignment(
+                id = "old",
+                houseNumber = "House 1",
+                updatedByUid = "other-uid",
+                updatedByName = "Rohan",
+                updatedAt = 900L
+            ),
+            WorkAssignment(
+                id = "mine",
+                houseNumber = "House 2",
+                updatedByUid = "me-uid",
+                updatedByName = "Div",
+                updatedAt = 1_500L
+            ),
+            WorkAssignment(
+                id = "other-new",
+                houseNumber = "House 3",
+                updatedByUid = "other-uid",
+                updatedByName = "Rohan",
+                updatedAt = 2_000L
+            )
+        )
+        val filteredWorks = NotificationSyncState.filterUnseenWorkUpdates(
+            items = works,
+            lastSeenTs = lastSeen,
+            currentUid = "me-uid",
+            currentDisplayName = "Div"
+        )
+        assertEquals(1, filteredWorks.size)
+        assertEquals("other-new", filteredWorks.first().id)
+
+        val sites = listOf(
+            Site(
+                id = "s-legacy-mine",
+                name = "Tower A",
+                updatedBy = "Div",
+                updatedByUid = "",
+                updatedAt = 2_000L
+            ),
+            Site(
+                id = "s-other",
+                name = "Tower B",
+                updatedBy = "Rohan",
+                updatedByUid = "other-uid",
+                updatedAt = 2_500L
+            )
+        )
+        val filteredSites = NotificationSyncState.filterUnseenSiteUpdates(
+            sites = sites,
+            lastSeenTs = lastSeen,
+            currentUid = "me-uid",
+            currentDisplayName = "Div"
+        )
+        assertEquals(1, filteredSites.size)
+        assertEquals("s-other", filteredSites.first().id)
     }
 }

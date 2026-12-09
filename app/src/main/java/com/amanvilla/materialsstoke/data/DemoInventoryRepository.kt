@@ -223,7 +223,8 @@ class DemoInventoryRepository(private val context: Context) : InventoryRepositor
                 notes = notes.trim(),
                 createdAt = now,
                 updatedAt = now,
-                updatedBy = actor.displayName
+                updatedBy = actor.displayName,
+                updatedByUid = actor.uid
             )
             _sites.value = _sites.value + newSite
         } else {
@@ -234,7 +235,8 @@ class DemoInventoryRepository(private val context: Context) : InventoryRepositor
                         location = location.trim(),
                         notes = notes.trim(),
                         updatedAt = now,
-                        updatedBy = actor.displayName
+                        updatedBy = actor.displayName,
+                        updatedByUid = actor.uid
                     )
                 } else {
                     site

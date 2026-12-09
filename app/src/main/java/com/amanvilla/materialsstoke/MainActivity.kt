@@ -1,9 +1,15 @@
 package com.amanvilla.materialsstoke
 
+import android.Manifest
+import android.content.Intent
+import android.content.pm.PackageManager
+import android.os.Build
 import android.os.Bundle
 import androidx.activity.ComponentActivity
+import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.compose.setContent
 import androidx.activity.enableEdgeToEdge
+import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -41,8 +47,10 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
+import androidx.core.content.ContextCompat
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.lifecycle.viewmodel.compose.viewModel
+import com.amanvilla.materialsstoke.data.NotificationSyncState
 import com.amanvilla.materialsstoke.model.MainTab
 import com.amanvilla.materialsstoke.ui.MaterialsViewModel
 import com.amanvilla.materialsstoke.ui.components.RoleBadge
@@ -52,21 +60,41 @@ import com.amanvilla.materialsstoke.ui.screens.StockBoardScreen
 import com.amanvilla.materialsstoke.ui.screens.WorkScreen
 import com.amanvilla.materialsstoke.ui.screens.WorkspaceScreen
 import com.amanvilla.materialsstoke.ui.theme.MaterialsStokeTheme
+import com.amanvilla.materialsstoke.util.SiteUpdateNotificationHelper
 import com.amanvilla.materialsstoke.util.WhatsAppShareHelper
 
 class MainActivity : ComponentActivity() {
+    private var pendingOpenTab by mutableStateOf<MainTab?>(null)
+
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
+        pendingOpenTab = extractTab(intent)
         enableEdgeToEdge()
         setContent {
-            MaterialsStokeRoot()
+            MaterialsStokeRoot(
+                pendingOpenTab = pendingOpenTab,
+                onConsumedOpenTab = { pendingOpenTab = null }
+            )
         }
+    }
+
+    override fun onNewIntent(intent: Intent) {
+        super.onNewIntent(intent)
+        setIntent(intent)
+        pendingOpenTab = extractTab(intent)
+    }
+
+    private fun extractTab(intent: Intent?): MainTab? {
+        val raw = intent?.getStringExtra(SiteUpdateNotificationHelper.EXTRA_OPEN_TAB) ?: return null
+        return MainTab.entries.firstOrNull { it.name == raw }
     }
 }
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
 fun MaterialsStokeRoot(
+    pendingOpenTab: MainTab? = null,
+    onConsumedOpenTab: () -> Unit = {},
     viewModel: MaterialsViewModel = viewModel()
 ) {
     val context = LocalContext.current
@@ -100,6 +128,14 @@ fun MaterialsStokeRoot(
     val isSyncing by viewModel.isSyncing.collectAsStateWithLifecycle()
 
     val snackbarHostState = remember { SnackbarHostState() }
+    val notificationSyncState = remember(context) { NotificationSyncState(context) }
+    val notificationPermissionLauncher = rememberLauncherForActivityResult(
+        contract = ActivityResultContracts.RequestPermission()
+    ) { granted ->
+        if (granted) {
+            SiteUpdateNotificationHelper.ensureChannel(context)
+        }
+    }
     var showAddMaterialDialog by remember { mutableStateOf(false) }
     var showAddSiteDialog by remember { mutableStateOf(false) }
     var showAddWorkDialog by remember { mutableStateOf(false) }
@@ -107,6 +143,27 @@ fun MaterialsStokeRoot(
     LaunchedEffect(Unit) {
         viewModel.snackbarEvents.collect { msg ->
             snackbarHostState.showSnackbar(msg)
+        }
+    }
+
+    LaunchedEffect(session, pendingOpenTab) {
+        if (session != null && pendingOpenTab != null) {
+            viewModel.setActiveTab(pendingOpenTab)
+            onConsumedOpenTab()
+        }
+    }
+
+    LaunchedEffect(session?.uid, session?.isDemo) {
+        val active = session
+        if (active != null && !active.isDemo && Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
+            val granted = ContextCompat.checkSelfPermission(
+                context,
+                Manifest.permission.POST_NOTIFICATIONS
+            ) == PackageManager.PERMISSION_GRANTED
+            if (!granted && !notificationSyncState.hasAskedNotificationPermission()) {
+                notificationSyncState.markNotificationPermissionAsked()
+                notificationPermissionLauncher.launch(Manifest.permission.POST_NOTIFICATIONS)
+            }
         }
     }
 

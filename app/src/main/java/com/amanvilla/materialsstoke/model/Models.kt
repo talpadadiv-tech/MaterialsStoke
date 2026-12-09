@@ -145,7 +145,8 @@ data class Site(
     val notes: String = "",
     val createdAt: Long = 0L,
     val updatedAt: Long = 0L,
-    val updatedBy: String = ""
+    val updatedBy: String = "",
+    val updatedByUid: String = ""
 ) {
     val normalizedName: String
         get() = normalizeName(name)

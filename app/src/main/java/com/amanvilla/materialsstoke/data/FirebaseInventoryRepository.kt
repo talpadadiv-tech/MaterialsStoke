@@ -14,10 +14,12 @@ import com.amanvilla.materialsstoke.model.WorkStatus
 import com.amanvilla.materialsstoke.model.normalizeMaterialKey
 import com.amanvilla.materialsstoke.model.normalizeName
 import com.amanvilla.materialsstoke.util.ImportParseResult
+import com.amanvilla.materialsstoke.util.SiteUpdateNotificationHelper
 import com.google.firebase.FirebaseApp
 import com.google.firebase.auth.FirebaseAuth
 import com.google.firebase.auth.FirebaseUser
 import com.google.firebase.auth.UserProfileChangeRequest
+import com.google.firebase.firestore.DocumentSnapshot
 import com.google.firebase.firestore.FieldValue
 import com.google.firebase.firestore.FirebaseFirestore
 import com.google.firebase.firestore.ListenerRegistration
@@ -50,6 +52,7 @@ class FirebaseInventoryRepository(private val context: Context) : InventoryRepos
 
     private var auth: FirebaseAuth? = null
     private var db: FirebaseFirestore? = null
+    private val notificationSyncState by lazy { NotificationSyncState(context) }
 
     private var sitesListener: ListenerRegistration? = null
     private var materialsListener: ListenerRegistration? = null
@@ -205,6 +208,8 @@ class FirebaseInventoryRepository(private val context: Context) : InventoryRepos
         stopRealtimeListeners()
         val firestore = db ?: return
         _isSyncing.value = true
+        SiteUpdateNotificationHelper.ensureChannel(context)
+        SiteUpdatesWorker.schedule(context)
 
         roleListener = firestore.collection(COL_TEAM_DIRECTORY)
             .document(session.uid)
@@ -236,17 +241,15 @@ class FirebaseInventoryRepository(private val context: Context) : InventoryRepos
             .orderBy("name", Query.Direction.ASCENDING)
             .addSnapshotListener { snap, _ ->
                 if (snap != null) {
-                    _sites.value = snap.documents.mapNotNull { doc ->
-                        Site(
-                            id = doc.id,
-                            name = doc.getString("name").orEmpty(),
-                            location = doc.getString("location").orEmpty(),
-                            notes = doc.getString("notes").orEmpty(),
-                            createdAt = doc.getLong("createdAt") ?: 0L,
-                            updatedAt = doc.getLong("updatedAt") ?: 0L,
-                            updatedBy = doc.getString("updatedBy").orEmpty()
-                        )
-                    }
+                    val mappedSites = snap.documents.map { it.toSite() }
+                    _sites.value = mappedSites
+                    val activeSession = _session.value ?: session
+                    val newSites = notificationSyncState.consumeNewSiteUpdates(
+                        uid = activeSession.uid,
+                        currentDisplayName = activeSession.displayName,
+                        sites = mappedSites
+                    )
+                    SiteUpdateNotificationHelper.notifySiteUpdates(context, newSites)
                 }
                 _isSyncing.value = false
             }
@@ -285,25 +288,15 @@ class FirebaseInventoryRepository(private val context: Context) : InventoryRepos
             .orderBy("updatedAt", Query.Direction.DESCENDING)
             .addSnapshotListener { snap, _ ->
                 if (snap != null) {
-                    _workAssignments.value = snap.documents.map { doc ->
-                        WorkAssignment(
-                            id = doc.id,
-                            houseNumber = doc.getString("houseNumber").orEmpty(),
-                            agencyName = doc.getString("agencyName").orEmpty(),
-                            title = doc.getString("title").orEmpty(),
-                            siteId = doc.getString("siteId").orEmpty(),
-                            siteName = doc.getString("siteName").orEmpty(),
-                            status = WorkStatus.fromString(doc.getString("status")),
-                            targetDateMillis = doc.getLong("targetDateMillis"),
-                            assignedToUid = doc.getString("assignedToUid").orEmpty(),
-                            assignedToName = doc.getString("assignedToName").orEmpty(),
-                            notes = doc.getString("notes").orEmpty(),
-                            createdAt = doc.getLong("createdAt") ?: 0L,
-                            updatedByUid = doc.getString("updatedByUid").orEmpty(),
-                            updatedByName = doc.getString("updatedByName").orEmpty(),
-                            updatedAt = doc.getLong("updatedAt") ?: 0L
-                        )
-                    }
+                    val mappedWork = snap.documents.map { it.toWorkAssignment() }
+                    _workAssignments.value = mappedWork
+                    val activeSession = _session.value ?: session
+                    val newWork = notificationSyncState.consumeNewWorkUpdates(
+                        uid = activeSession.uid,
+                        currentDisplayName = activeSession.displayName,
+                        items = mappedWork
+                    )
+                    SiteUpdateNotificationHelper.notifyWorkUpdates(context, newWork)
                 }
                 _isSyncing.value = false
             }
@@ -521,7 +514,8 @@ class FirebaseInventoryRepository(private val context: Context) : InventoryRepos
                 "location" to location.trim(),
                 "notes" to notes.trim(),
                 "updatedAt" to now,
-                "updatedBy" to actor.displayName
+                "updatedBy" to actor.displayName,
+                "updatedByUid" to actor.uid
             )
             if (editingId == null) {
                 payload["createdAt"] = now
@@ -733,7 +727,8 @@ class FirebaseInventoryRepository(private val context: Context) : InventoryRepos
                     notes = notes.trim(),
                     createdAt = now,
                     updatedAt = now,
-                    updatedBy = actor.displayName
+                    updatedBy = actor.displayName,
+                    updatedByUid = actor.uid
                 )
                 docRef.set(
                     mapOf(
@@ -744,7 +739,8 @@ class FirebaseInventoryRepository(private val context: Context) : InventoryRepos
                         "notes" to created.notes,
                         "createdAt" to created.createdAt,
                         "updatedAt" to created.updatedAt,
-                        "updatedBy" to created.updatedBy
+                        "updatedBy" to created.updatedBy,
+                        "updatedByUid" to created.updatedByUid
                     )
                 ).await()
                 siteByNorm[norm] = created
@@ -832,6 +828,7 @@ class FirebaseInventoryRepository(private val context: Context) : InventoryRepos
 
     override fun signOut() {
         stopRealtimeListeners()
+        SiteUpdatesWorker.cancel(context)
         try {
             auth?.signOut()
         } catch (_: Exception) {
@@ -851,4 +848,37 @@ class FirebaseInventoryRepository(private val context: Context) : InventoryRepos
         private const val COL_MATERIALS = "materials"
         private const val COL_WORK_ASSIGNMENTS = "workAssignments"
     }
+}
+
+internal fun DocumentSnapshot.toSite(): Site {
+    return Site(
+        id = id,
+        name = getString("name").orEmpty(),
+        location = getString("location").orEmpty(),
+        notes = getString("notes").orEmpty(),
+        createdAt = getLong("createdAt") ?: 0L,
+        updatedAt = getLong("updatedAt") ?: 0L,
+        updatedBy = getString("updatedBy").orEmpty(),
+        updatedByUid = getString("updatedByUid").orEmpty()
+    )
+}
+
+internal fun DocumentSnapshot.toWorkAssignment(): WorkAssignment {
+    return WorkAssignment(
+        id = id,
+        houseNumber = getString("houseNumber").orEmpty(),
+        agencyName = getString("agencyName").orEmpty(),
+        title = getString("title").orEmpty(),
+        siteId = getString("siteId").orEmpty(),
+        siteName = getString("siteName").orEmpty(),
+        status = WorkStatus.fromString(getString("status")),
+        targetDateMillis = getLong("targetDateMillis"),
+        assignedToUid = getString("assignedToUid").orEmpty(),
+        assignedToName = getString("assignedToName").orEmpty(),
+        notes = getString("notes").orEmpty(),
+        createdAt = getLong("createdAt") ?: 0L,
+        updatedByUid = getString("updatedByUid").orEmpty(),
+        updatedByName = getString("updatedByName").orEmpty(),
+        updatedAt = getLong("updatedAt") ?: 0L
+    )
 }
