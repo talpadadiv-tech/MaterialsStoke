@@ -5,10 +5,14 @@ import com.amanvilla.materialsstoke.model.MaterialItem
 import com.amanvilla.materialsstoke.model.Site
 import com.amanvilla.materialsstoke.model.StockStatus
 import com.amanvilla.materialsstoke.model.UserRole
+import com.amanvilla.materialsstoke.model.WorkAssignment
+import com.amanvilla.materialsstoke.model.WorkStatus
 import com.amanvilla.materialsstoke.model.normalizeMaterialKey
 import com.amanvilla.materialsstoke.util.StockSerializer
 import com.amanvilla.materialsstoke.util.WhatsAppShareHelper
 import com.amanvilla.materialsstoke.util.formatQuantity
+import com.amanvilla.materialsstoke.util.formatTargetDate
+import com.amanvilla.materialsstoke.util.isTargetDateOverdue
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
@@ -114,5 +118,58 @@ class MaterialsStokeUnitTest {
         val summary = WhatsAppShareHelper.formatSiteSummaryReport("All Sites", listOf(item))
         assertTrue(summary.contains("MATERIALS STOKE - SITE SUMMARY"))
         assertTrue(summary.contains("Low Stock: 1"))
+    }
+
+    @Test
+    fun workStatus_parsingAndTransitions() {
+        assertEquals(WorkStatus.PENDING, WorkStatus.fromString("pending"))
+        assertEquals(WorkStatus.IN_PROGRESS, WorkStatus.fromString("in_progress"))
+        assertEquals(WorkStatus.IN_PROGRESS, WorkStatus.fromString("In Progress"))
+        assertEquals(WorkStatus.DONE, WorkStatus.fromString("DONE"))
+        assertEquals(WorkStatus.PENDING, WorkStatus.fromString("invalid"))
+
+        assertEquals(WorkStatus.IN_PROGRESS, WorkStatus.PENDING.next())
+        assertEquals(WorkStatus.DONE, WorkStatus.IN_PROGRESS.next())
+        assertEquals(WorkStatus.PENDING, WorkStatus.DONE.next())
+    }
+
+    @Test
+    fun workTargetDate_formattingAndOverdueCheck() {
+        assertEquals("No target date", formatTargetDate(null))
+        val dec15Utc = 1797292800000L // 2026-12-15 00:00:00 UTC
+        val formatted = formatTargetDate(dec15Utc)
+        assertTrue(formatted.contains("15") && formatted.contains("2026"))
+
+        val dayLater = dec15Utc + 86_400_000L * 2
+        assertTrue(isTargetDateOverdue(dec15Utc, WorkStatus.PENDING, nowMillis = dayLater))
+        assertFalse(isTargetDateOverdue(dec15Utc, WorkStatus.DONE, nowMillis = dayLater))
+        assertFalse(isTargetDateOverdue(dayLater, WorkStatus.PENDING, nowMillis = dec15Utc))
+    }
+
+    @Test
+    fun whatsAppWorkFormatting_includesHouseAgencyAndAssignee() {
+        val work = WorkAssignment(
+            id = "w1",
+            houseNumber = "House A-12",
+            agencyName = "Shree Plumbing Agency",
+            title = "Bathroom concealed piping",
+            siteName = "Aman Villa",
+            status = WorkStatus.IN_PROGRESS,
+            assignedToName = "Rohan Engineer",
+            notes = "Pressure test pending",
+            updatedByName = "Supervisor",
+            updatedAt = System.currentTimeMillis()
+        )
+        val report = WhatsAppShareHelper.formatWorkAssignmentReport(work)
+        assertTrue(report.contains("House A-12"))
+        assertTrue(report.contains("Shree Plumbing Agency"))
+        assertTrue(report.contains("Bathroom concealed piping"))
+        assertTrue(report.contains("Rohan Engineer"))
+        assertTrue(report.contains("In Progress"))
+
+        val summary = WhatsAppShareHelper.formatWorkSummaryReport("All Work", listOf(work))
+        assertTrue(summary.contains("MATERIALS STOKE - WORK SUMMARY"))
+        assertTrue(summary.contains("In Progress: 1"))
+        assertTrue(summary.contains("House A-12"))
     }
 }

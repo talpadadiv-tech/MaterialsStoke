@@ -14,6 +14,7 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.outlined.Add
 import androidx.compose.material.icons.outlined.Apartment
+import androidx.compose.material.icons.outlined.Assignment
 import androidx.compose.material.icons.outlined.Inventory2
 import androidx.compose.material.icons.outlined.Settings
 import androidx.compose.material3.CircularProgressIndicator
@@ -48,6 +49,7 @@ import com.amanvilla.materialsstoke.ui.components.RoleBadge
 import com.amanvilla.materialsstoke.ui.screens.AuthScreen
 import com.amanvilla.materialsstoke.ui.screens.SitesScreen
 import com.amanvilla.materialsstoke.ui.screens.StockBoardScreen
+import com.amanvilla.materialsstoke.ui.screens.WorkScreen
 import com.amanvilla.materialsstoke.ui.screens.WorkspaceScreen
 import com.amanvilla.materialsstoke.ui.theme.MaterialsStokeTheme
 import com.amanvilla.materialsstoke.util.WhatsAppShareHelper
@@ -84,11 +86,23 @@ fun MaterialsStokeRoot(
     val searchQuery by viewModel.searchQuery.collectAsStateWithLifecycle()
     val statusFilter by viewModel.statusFilter.collectAsStateWithLifecycle()
     val sortOption by viewModel.sortOption.collectAsStateWithLifecycle()
+
+    val filteredWorkAssignments by viewModel.filteredWorkAssignments.collectAsStateWithLifecycle()
+    val workKpi by viewModel.workKpi.collectAsStateWithLifecycle()
+    val availableAssignees by viewModel.availableAssignees.collectAsStateWithLifecycle()
+    val availableAgencies by viewModel.availableAgencies.collectAsStateWithLifecycle()
+    val workSearchQuery by viewModel.workSearchQuery.collectAsStateWithLifecycle()
+    val workStatusFilter by viewModel.workStatusFilter.collectAsStateWithLifecycle()
+    val workAssigneeFilter by viewModel.workAssigneeFilter.collectAsStateWithLifecycle()
+    val workAgencyFilter by viewModel.workAgencyFilter.collectAsStateWithLifecycle()
+    val workSortOption by viewModel.workSortOption.collectAsStateWithLifecycle()
+
     val isSyncing by viewModel.isSyncing.collectAsStateWithLifecycle()
 
     val snackbarHostState = remember { SnackbarHostState() }
     var showAddMaterialDialog by remember { mutableStateOf(false) }
     var showAddSiteDialog by remember { mutableStateOf(false) }
+    var showAddWorkDialog by remember { mutableStateOf(false) }
 
     LaunchedEffect(Unit) {
         viewModel.snackbarEvents.collect { msg ->
@@ -192,6 +206,12 @@ fun MaterialsStokeRoot(
                             label = { Text(MainTab.SITES.label) }
                         )
                         NavigationBarItem(
+                            selected = activeTab == MainTab.WORK,
+                            onClick = { viewModel.setActiveTab(MainTab.WORK) },
+                            icon = { Icon(Icons.Outlined.Assignment, contentDescription = null) },
+                            label = { Text(MainTab.WORK.label) }
+                        )
+                        NavigationBarItem(
                             selected = activeTab == MainTab.WORKSPACE,
                             onClick = { viewModel.setActiveTab(MainTab.WORKSPACE) },
                             icon = { Icon(Icons.Outlined.Settings, contentDescription = null) },
@@ -215,6 +235,14 @@ fun MaterialsStokeRoot(
                             contentColor = MaterialTheme.colorScheme.onPrimary
                         ) {
                             Icon(Icons.Outlined.Add, contentDescription = "Add Site")
+                        }
+                    } else if (activeTab == MainTab.WORK) {
+                        FloatingActionButton(
+                            onClick = { showAddWorkDialog = true },
+                            containerColor = MaterialTheme.colorScheme.primary,
+                            contentColor = MaterialTheme.colorScheme.onPrimary
+                        ) {
+                            Icon(Icons.Outlined.Add, contentDescription = "Assign Work")
                         }
                     }
                 }
@@ -264,6 +292,48 @@ fun MaterialsStokeRoot(
                                 },
                                 onSaveSite = viewModel::saveSite,
                                 onDeleteSite = viewModel::deleteSite
+                            )
+                        }
+
+                        MainTab.WORK -> {
+                            WorkScreen(
+                                assignments = filteredWorkAssignments,
+                                sites = sites,
+                                kpi = workKpi,
+                                currentSession = currentSession,
+                                availableAssignees = availableAssignees,
+                                availableAgencies = availableAgencies,
+                                searchQuery = workSearchQuery,
+                                statusFilter = workStatusFilter,
+                                assigneeFilter = workAssigneeFilter,
+                                agencyFilter = workAgencyFilter,
+                                sortOption = workSortOption,
+                                showAddWorkDialog = showAddWorkDialog,
+                                onDismissAddWorkDialog = { showAddWorkDialog = false },
+                                onSearchQueryChange = viewModel::setWorkSearchQuery,
+                                onStatusFilterChange = viewModel::setWorkStatusFilter,
+                                onAssigneeFilterChange = viewModel::setWorkAssigneeFilter,
+                                onAgencyFilterChange = viewModel::setWorkAgencyFilter,
+                                onSortOptionChange = viewModel::setWorkSortOption,
+                                onSaveWorkAssignment = viewModel::saveWorkAssignment,
+                                onUpdateWorkStatus = viewModel::updateWorkStatus,
+                                onDeleteWorkAssignment = viewModel::deleteWorkAssignment,
+                                onShareWorkWhatsApp = { assignment ->
+                                    val report = WhatsAppShareHelper.formatWorkAssignmentReport(assignment)
+                                    WhatsAppShareHelper.shareToWhatsApp(
+                                        context = context,
+                                        message = report,
+                                        chooserTitle = "Share Work Assignment"
+                                    )
+                                },
+                                onShareWorkSummaryWhatsApp = { scopeLabel, list ->
+                                    val report = WhatsAppShareHelper.formatWorkSummaryReport(scopeLabel, list)
+                                    WhatsAppShareHelper.shareToWhatsApp(
+                                        context = context,
+                                        message = report,
+                                        chooserTitle = "Share Work Summary"
+                                    )
+                                }
                             )
                         }
 

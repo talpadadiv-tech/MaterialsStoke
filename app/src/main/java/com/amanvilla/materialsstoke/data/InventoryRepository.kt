@@ -7,6 +7,8 @@ import com.amanvilla.materialsstoke.model.Site
 import com.amanvilla.materialsstoke.model.TeamMember
 import com.amanvilla.materialsstoke.model.UserRole
 import com.amanvilla.materialsstoke.model.UserSession
+import com.amanvilla.materialsstoke.model.WorkAssignment
+import com.amanvilla.materialsstoke.model.WorkStatus
 import com.amanvilla.materialsstoke.util.ImportParseResult
 import kotlinx.coroutines.flow.StateFlow
 
@@ -15,6 +17,7 @@ interface InventoryRepository {
     val sites: StateFlow<List<Site>>
     val materials: StateFlow<List<MaterialItem>>
     val teamMembers: StateFlow<List<TeamMember>>
+    val workAssignments: StateFlow<List<WorkAssignment>>
     val isSyncing: StateFlow<Boolean>
 
     suspend fun adjustQuantity(material: MaterialItem, delta: Double): Result<Unit>
@@ -41,6 +44,23 @@ interface InventoryRepository {
     ): Result<Unit>
 
     suspend fun deleteSite(siteId: String): Result<Unit>
+
+    suspend fun saveWorkAssignment(
+        editingId: String?,
+        houseNumber: String,
+        agencyName: String,
+        title: String,
+        siteId: String,
+        status: WorkStatus,
+        targetDateMillis: Long?,
+        assignedToUid: String,
+        assignedToName: String,
+        notes: String
+    ): Result<Unit>
+
+    suspend fun updateWorkStatus(assignment: WorkAssignment, newStatus: WorkStatus): Result<Unit>
+
+    suspend fun deleteWorkAssignment(assignmentId: String): Result<Unit>
 
     suspend fun updateMemberRole(uid: String, newRole: UserRole): Result<Unit>
 

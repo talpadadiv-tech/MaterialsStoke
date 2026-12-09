@@ -9,6 +9,8 @@ import com.amanvilla.materialsstoke.model.Site
 import com.amanvilla.materialsstoke.model.TeamMember
 import com.amanvilla.materialsstoke.model.UserRole
 import com.amanvilla.materialsstoke.model.UserSession
+import com.amanvilla.materialsstoke.model.WorkAssignment
+import com.amanvilla.materialsstoke.model.WorkStatus
 import com.amanvilla.materialsstoke.model.normalizeMaterialKey
 import com.amanvilla.materialsstoke.model.normalizeName
 import com.amanvilla.materialsstoke.util.ImportParseResult
@@ -35,6 +37,9 @@ class DemoInventoryRepository(private val context: Context) : InventoryRepositor
 
     private val _teamMembers = MutableStateFlow<List<TeamMember>>(emptyList())
     override val teamMembers: StateFlow<List<TeamMember>> = _teamMembers.asStateFlow()
+
+    private val _workAssignments = MutableStateFlow<List<WorkAssignment>>(emptyList())
+    override val workAssignments: StateFlow<List<WorkAssignment>> = _workAssignments.asStateFlow()
 
     private val _isSyncing = MutableStateFlow(false)
     override val isSyncing: StateFlow<Boolean> = _isSyncing.asStateFlow()
@@ -238,6 +243,9 @@ class DemoInventoryRepository(private val context: Context) : InventoryRepositor
             _materials.value = _materials.value.map { mat ->
                 if (mat.siteId == editingId) mat.copy(siteName = cleanName) else mat
             }
+            _workAssignments.value = _workAssignments.value.map { work ->
+                if (work.siteId == editingId) work.copy(siteName = cleanName) else work
+            }
         }
         persist()
         return Result.success(Unit)
@@ -257,6 +265,106 @@ class DemoInventoryRepository(private val context: Context) : InventoryRepositor
             )
         }
         _sites.value = _sites.value.filterNot { it.id == siteId }
+        persist()
+        return Result.success(Unit)
+    }
+
+    override suspend fun saveWorkAssignment(
+        editingId: String?,
+        houseNumber: String,
+        agencyName: String,
+        title: String,
+        siteId: String,
+        status: WorkStatus,
+        targetDateMillis: Long?,
+        assignedToUid: String,
+        assignedToName: String,
+        notes: String
+    ): Result<Unit> {
+        val actor = _session.value ?: return Result.failure(IllegalStateException("Not signed in"))
+        val cleanHouse = houseNumber.trim()
+        val cleanAgency = agencyName.trim()
+        val cleanTitle = title.trim()
+        if (cleanHouse.isEmpty()) {
+            return Result.failure(IllegalArgumentException("House / Unit number is required."))
+        }
+        if (cleanAgency.isEmpty()) {
+            return Result.failure(IllegalArgumentException("Agency / Contractor name is required."))
+        }
+        if (cleanTitle.isEmpty()) {
+            return Result.failure(IllegalArgumentException("Work description is required."))
+        }
+        val site = if (siteId.isNotBlank()) _sites.value.firstOrNull { it.id == siteId } else null
+        val now = System.currentTimeMillis()
+
+        if (editingId == null) {
+            val created = WorkAssignment(
+                id = UUID.randomUUID().toString(),
+                houseNumber = cleanHouse,
+                agencyName = cleanAgency,
+                title = cleanTitle,
+                siteId = site?.id ?: "",
+                siteName = site?.name ?: "",
+                status = status,
+                targetDateMillis = targetDateMillis,
+                assignedToUid = assignedToUid.trim(),
+                assignedToName = assignedToName.trim(),
+                notes = notes.trim(),
+                createdAt = now,
+                updatedByUid = actor.uid,
+                updatedByName = actor.displayName,
+                updatedAt = now
+            )
+            _workAssignments.value = listOf(created) + _workAssignments.value
+        } else {
+            _workAssignments.value = _workAssignments.value.map { work ->
+                if (work.id == editingId) {
+                    work.copy(
+                        houseNumber = cleanHouse,
+                        agencyName = cleanAgency,
+                        title = cleanTitle,
+                        siteId = site?.id ?: "",
+                        siteName = site?.name ?: "",
+                        status = status,
+                        targetDateMillis = targetDateMillis,
+                        assignedToUid = assignedToUid.trim(),
+                        assignedToName = assignedToName.trim(),
+                        notes = notes.trim(),
+                        updatedByUid = actor.uid,
+                        updatedByName = actor.displayName,
+                        updatedAt = now
+                    )
+                } else {
+                    work
+                }
+            }
+        }
+        persist()
+        return Result.success(Unit)
+    }
+
+    override suspend fun updateWorkStatus(assignment: WorkAssignment, newStatus: WorkStatus): Result<Unit> {
+        val actor = _session.value ?: return Result.failure(IllegalStateException("Not signed in"))
+        val now = System.currentTimeMillis()
+        _workAssignments.value = _workAssignments.value.map { work ->
+            if (work.id == assignment.id) {
+                work.copy(
+                    status = newStatus,
+                    updatedByUid = actor.uid,
+                    updatedByName = actor.displayName,
+                    updatedAt = now
+                )
+            } else {
+                work
+            }
+        }
+        persist()
+        return Result.success(Unit)
+    }
+
+    override suspend fun deleteWorkAssignment(assignmentId: String): Result<Unit> {
+        _session.value ?: return Result.failure(IllegalStateException("Not signed in"))
+        _workAssignments.value = _workAssignments.value.filterNot { it.id == assignmentId }
         persist()
         return Result.success(Unit)
     }
@@ -439,10 +547,46 @@ class DemoInventoryRepository(private val context: Context) : InventoryRepositor
                     )
                 }
 
+                val workArr = root.optJSONArray("workAssignments")
+                val loadedWork = if (workArr != null) {
+                    buildList {
+                        for (i in 0 until workArr.length()) {
+                            val o = workArr.getJSONObject(i)
+                            val targetMillis = if (o.has("targetDateMillis") && !o.isNull("targetDateMillis")) {
+                                o.optLong("targetDateMillis").takeIf { it > 0L }
+                            } else {
+                                null
+                            }
+                            add(
+                                WorkAssignment(
+                                    id = o.getString("id"),
+                                    houseNumber = o.optString("houseNumber"),
+                                    agencyName = o.optString("agencyName"),
+                                    title = o.optString("title"),
+                                    siteId = o.optString("siteId"),
+                                    siteName = o.optString("siteName"),
+                                    status = WorkStatus.fromString(o.optString("status")),
+                                    targetDateMillis = targetMillis,
+                                    assignedToUid = o.optString("assignedToUid"),
+                                    assignedToName = o.optString("assignedToName"),
+                                    notes = o.optString("notes"),
+                                    createdAt = o.optLong("createdAt"),
+                                    updatedByUid = o.optString("updatedByUid"),
+                                    updatedByName = o.optString("updatedByName"),
+                                    updatedAt = o.optLong("updatedAt")
+                                )
+                            )
+                        }
+                    }
+                } else {
+                    defaultWorkAssignments(loadedSites)
+                }
+
                 if (loadedSites.isNotEmpty()) {
                     _sites.value = loadedSites
                     _materials.value = loadedMats
                     _teamMembers.value = loadedTeam.ifEmpty { defaultTeam() }
+                    _workAssignments.value = loadedWork
                     return
                 }
             } catch (_: Exception) {
@@ -612,7 +756,68 @@ class DemoInventoryRepository(private val context: Context) : InventoryRepositor
             )
         )
         _teamMembers.value = defaultTeam()
+        _workAssignments.value = defaultWorkAssignments(_sites.value)
         persist()
+    }
+
+    private fun defaultWorkAssignments(sites: List<Site>): List<WorkAssignment> {
+        val now = System.currentTimeMillis()
+        val s1 = sites.firstOrNull()
+        val dayMillis = 86_400_000L
+        val utcToday = (now / dayMillis) * dayMillis
+        return listOf(
+            WorkAssignment(
+                id = "work-1",
+                houseNumber = "House A-12",
+                agencyName = "Shree Plumbing Agency",
+                title = "Bathroom concealed piping & pressure test",
+                siteId = s1?.id.orEmpty(),
+                siteName = s1?.name.orEmpty(),
+                status = WorkStatus.IN_PROGRESS,
+                targetDateMillis = utcToday + dayMillis * 2,
+                assignedToUid = "demo-eng",
+                assignedToName = "Rohan Engineer (Demo)",
+                notes = "Check UPVC SWR 110mm joints before closing wall",
+                createdAt = now - dayMillis,
+                updatedByUid = "demo-sup",
+                updatedByName = "Site Supervisor (Demo)",
+                updatedAt = now - 3_600_000L
+            ),
+            WorkAssignment(
+                id = "work-2",
+                houseNumber = "House B-04",
+                agencyName = "Apex Electricals",
+                title = "Main DB box installation & room wiring",
+                siteId = s1?.id.orEmpty(),
+                siteName = s1?.name.orEmpty(),
+                status = WorkStatus.PENDING,
+                targetDateMillis = utcToday + dayMillis * 5,
+                assignedToUid = "demo-sup",
+                assignedToName = "Site Supervisor (Demo)",
+                notes = "Use 2.5 sqmm FR copper coils",
+                createdAt = now - dayMillis * 2,
+                updatedByUid = "demo-sup",
+                updatedByName = "Site Supervisor (Demo)",
+                updatedAt = now - 7_200_000L
+            ),
+            WorkAssignment(
+                id = "work-3",
+                houseNumber = "House A-08",
+                agencyName = "Patel Plaster Works",
+                title = "External wall sand-face plastering",
+                siteId = s1?.id.orEmpty(),
+                siteName = s1?.name.orEmpty(),
+                status = WorkStatus.DONE,
+                targetDateMillis = utcToday - dayMillis,
+                assignedToUid = "demo-eng",
+                assignedToName = "Rohan Engineer (Demo)",
+                notes = "Curing completed for 7 days",
+                createdAt = now - dayMillis * 6,
+                updatedByUid = "demo-eng",
+                updatedByName = "Rohan Engineer (Demo)",
+                updatedAt = now - 18_000_000L
+            )
+        )
     }
 
     private fun defaultTeam(): List<TeamMember> {
@@ -695,6 +900,30 @@ class DemoInventoryRepository(private val context: Context) : InventoryRepositor
                 )
             }
             root.put("team", teamArr)
+
+            val workArr = JSONArray()
+            _workAssignments.value.forEach { w ->
+                workArr.put(
+                    JSONObject().apply {
+                        put("id", w.id)
+                        put("houseNumber", w.houseNumber)
+                        put("agencyName", w.agencyName)
+                        put("title", w.title)
+                        put("siteId", w.siteId)
+                        put("siteName", w.siteName)
+                        put("status", w.status.firestoreValue)
+                        put("targetDateMillis", w.targetDateMillis ?: JSONObject.NULL)
+                        put("assignedToUid", w.assignedToUid)
+                        put("assignedToName", w.assignedToName)
+                        put("notes", w.notes)
+                        put("createdAt", w.createdAt)
+                        put("updatedByUid", w.updatedByUid)
+                        put("updatedByName", w.updatedByName)
+                        put("updatedAt", w.updatedAt)
+                    }
+                )
+            }
+            root.put("workAssignments", workArr)
 
             storageFile.writeText(root.toString())
         } catch (_: Exception) {

@@ -5,6 +5,7 @@ import androidx.lifecycle.AndroidViewModel
 import androidx.lifecycle.viewModelScope
 import com.amanvilla.materialsstoke.MaterialsStokeApp
 import com.amanvilla.materialsstoke.data.InventoryRepository
+import com.amanvilla.materialsstoke.model.AssigneeOption
 import com.amanvilla.materialsstoke.model.DuplicateStrategy
 import com.amanvilla.materialsstoke.model.MainTab
 import com.amanvilla.materialsstoke.model.MaterialItem
@@ -17,6 +18,14 @@ import com.amanvilla.materialsstoke.model.TeamMember
 import com.amanvilla.materialsstoke.model.ThemeMode
 import com.amanvilla.materialsstoke.model.UserRole
 import com.amanvilla.materialsstoke.model.UserSession
+import com.amanvilla.materialsstoke.model.WORK_ASSIGNEE_ALL
+import com.amanvilla.materialsstoke.model.WORK_ASSIGNEE_ME
+import com.amanvilla.materialsstoke.model.WorkAssignment
+import com.amanvilla.materialsstoke.model.WorkKpi
+import com.amanvilla.materialsstoke.model.WorkSortOption
+import com.amanvilla.materialsstoke.model.WorkStatus
+import com.amanvilla.materialsstoke.model.WorkStatusFilter
+import com.amanvilla.materialsstoke.model.normalizeName
 import com.amanvilla.materialsstoke.util.ImportParseResult
 import com.amanvilla.materialsstoke.util.StockSerializer
 import kotlinx.coroutines.ExperimentalCoroutinesApi
@@ -68,6 +77,10 @@ class MaterialsViewModel(application: Application) : AndroidViewModel(applicatio
 
     val teamMembers: StateFlow<List<TeamMember>> = activeRepo
         .flatMapLatest { it.teamMembers }
+        .stateIn(viewModelScope, SharingStarted.Eagerly, emptyList())
+
+    val allWorkAssignments: StateFlow<List<WorkAssignment>> = activeRepo
+        .flatMapLatest { it.workAssignments }
         .stateIn(viewModelScope, SharingStarted.Eagerly, emptyList())
 
     val isSyncing: StateFlow<Boolean> = activeRepo
@@ -147,6 +160,137 @@ class MaterialsViewModel(application: Application) : AndroidViewModel(applicatio
         }
         .stateIn(viewModelScope, SharingStarted.Eagerly, StockKpi())
 
+    private val _workSearchQuery = MutableStateFlow("")
+    val workSearchQuery: StateFlow<String> = _workSearchQuery.asStateFlow()
+
+    private val _workStatusFilter = MutableStateFlow(WorkStatusFilter.ALL)
+    val workStatusFilter: StateFlow<WorkStatusFilter> = _workStatusFilter.asStateFlow()
+
+    private val _workAssigneeFilter = MutableStateFlow(WORK_ASSIGNEE_ALL)
+    val workAssigneeFilter: StateFlow<String> = _workAssigneeFilter.asStateFlow()
+
+    private val _workAgencyFilter = MutableStateFlow<String?>(null)
+    val workAgencyFilter: StateFlow<String?> = _workAgencyFilter.asStateFlow()
+
+    private val _workSortOption = MutableStateFlow(WorkSortOption.RECENTLY_UPDATED)
+    val workSortOption: StateFlow<WorkSortOption> = _workSortOption.asStateFlow()
+
+    val availableAssignees: StateFlow<List<AssigneeOption>> = combine(
+        session,
+        teamMembers,
+        allWorkAssignments
+    ) { currentSession, members, works ->
+        val byKey = linkedMapOf<String, AssigneeOption>()
+        fun addOption(uid: String, name: String, roleLabel: String) {
+            val cleanName = name.trim()
+            if (cleanName.isEmpty()) return
+            val key = normalizeName(cleanName)
+            val existing = byKey[key]
+            if (existing == null || (existing.uid.isBlank() && uid.isNotBlank())) {
+                byKey[key] = AssigneeOption(
+                    uid = uid.ifBlank { existing?.uid.orEmpty() },
+                    name = cleanName,
+                    roleLabel = roleLabel.ifBlank { existing?.roleLabel.orEmpty() }
+                )
+            }
+        }
+        if (currentSession != null) {
+            addOption(currentSession.uid, currentSession.displayName, currentSession.role.label)
+        }
+        members.forEach { m ->
+            addOption(m.uid, m.displayName.ifBlank { m.email.substringBefore("@") }, m.role.label)
+        }
+        works.forEach { w ->
+            addOption(w.assignedToUid, w.assignedToName, "")
+        }
+        byKey.values.sortedBy { it.name.lowercase() }
+    }.stateIn(viewModelScope, SharingStarted.Eagerly, emptyList())
+
+    val availableAgencies: StateFlow<List<String>> = allWorkAssignments
+        .map { works ->
+            works.map { it.agencyName.trim() }
+                .filter { it.isNotEmpty() }
+                .distinctBy { normalizeName(it) }
+                .sortedBy { it.lowercase() }
+        }
+        .stateIn(viewModelScope, SharingStarted.Eagerly, emptyList())
+
+    private data class WorkFilterParams(
+        val query: String,
+        val status: WorkStatusFilter,
+        val assigneeKey: String,
+        val agency: String?,
+        val sort: WorkSortOption
+    )
+
+    private val workFilterParams = combine(
+        workSearchQuery,
+        workStatusFilter,
+        workAssigneeFilter,
+        workAgencyFilter,
+        workSortOption
+    ) { query, status, assigneeKey, agency, sort ->
+        WorkFilterParams(query, status, assigneeKey, agency, sort)
+    }
+
+    val filteredWorkAssignments: StateFlow<List<WorkAssignment>> = combine(
+        allWorkAssignments,
+        session,
+        workFilterParams
+    ) { works, currentSession, params ->
+        val q = params.query.trim().lowercase()
+        val normAgencyFilter = params.agency?.let { normalizeName(it) }
+        val filtered = works.filter { work ->
+            val matchesStatus = when (params.status) {
+                WorkStatusFilter.ALL -> true
+                WorkStatusFilter.PENDING -> work.status == WorkStatus.PENDING
+                WorkStatusFilter.IN_PROGRESS -> work.status == WorkStatus.IN_PROGRESS
+                WorkStatusFilter.DONE -> work.status == WorkStatus.DONE
+            }
+            val matchesAssignee = when (params.assigneeKey) {
+                WORK_ASSIGNEE_ALL -> true
+                WORK_ASSIGNEE_ME -> currentSession != null && (
+                    (work.assignedToUid.isNotBlank() && work.assignedToUid == currentSession.uid) ||
+                        normalizeName(work.assignedToName) == normalizeName(currentSession.displayName)
+                    )
+                else -> normalizeName(work.assignedToName) == params.assigneeKey ||
+                    (work.assignedToUid.isNotBlank() && work.assignedToUid == params.assigneeKey)
+            }
+            val matchesAgency = normAgencyFilter == null ||
+                normalizeName(work.agencyName) == normAgencyFilter
+            val matchesQuery = q.isEmpty() ||
+                work.houseNumber.lowercase().contains(q) ||
+                work.agencyName.lowercase().contains(q) ||
+                work.title.lowercase().contains(q) ||
+                work.assignedToName.lowercase().contains(q) ||
+                work.siteName.lowercase().contains(q) ||
+                work.notes.lowercase().contains(q)
+            matchesStatus && matchesAssignee && matchesAgency && matchesQuery
+        }
+
+        when (params.sort) {
+            WorkSortOption.RECENTLY_UPDATED -> filtered.sortedByDescending { it.updatedAt }
+            WorkSortOption.TARGET_DATE_SOONEST -> filtered.sortedWith(
+                compareBy<WorkAssignment> { it.targetDateMillis == null || it.targetDateMillis <= 0L }
+                    .thenBy { it.targetDateMillis ?: Long.MAX_VALUE }
+                    .thenByDescending { it.updatedAt }
+            )
+            WorkSortOption.HOUSE_ASC -> filtered.sortedBy { it.houseNumber.lowercase() }
+            WorkSortOption.AGENCY_ASC -> filtered.sortedBy { it.agencyName.lowercase() }
+        }
+    }.stateIn(viewModelScope, SharingStarted.Eagerly, emptyList())
+
+    val workKpi: StateFlow<WorkKpi> = filteredWorkAssignments
+        .map { works ->
+            WorkKpi(
+                totalCount = works.size,
+                pendingCount = works.count { it.status == WorkStatus.PENDING },
+                inProgressCount = works.count { it.status == WorkStatus.IN_PROGRESS },
+                doneCount = works.count { it.status == WorkStatus.DONE }
+            )
+        }
+        .stateIn(viewModelScope, SharingStarted.Eagerly, WorkKpi())
+
     init {
         viewModelScope.launch {
             _authLoading.value = true
@@ -200,6 +344,10 @@ class MaterialsViewModel(application: Application) : AndroidViewModel(applicatio
         _selectedSiteId.value = null
         _searchQuery.value = ""
         _statusFilter.value = StatusFilter.ALL
+        _workSearchQuery.value = ""
+        _workStatusFilter.value = WorkStatusFilter.ALL
+        _workAssigneeFilter.value = WORK_ASSIGNEE_ALL
+        _workAgencyFilter.value = null
         _activeTab.value = MainTab.STOCK
     }
 
@@ -226,6 +374,26 @@ class MaterialsViewModel(application: Application) : AndroidViewModel(applicatio
 
     fun setSortOption(option: SortOption) {
         _sortOption.value = option
+    }
+
+    fun setWorkSearchQuery(query: String) {
+        _workSearchQuery.value = query
+    }
+
+    fun setWorkStatusFilter(filter: WorkStatusFilter) {
+        _workStatusFilter.value = filter
+    }
+
+    fun setWorkAssigneeFilter(assigneeKey: String) {
+        _workAssigneeFilter.value = assigneeKey
+    }
+
+    fun setWorkAgencyFilter(agency: String?) {
+        _workAgencyFilter.value = agency
+    }
+
+    fun setWorkSortOption(option: WorkSortOption) {
+        _workSortOption.value = option
     }
 
     fun setThemeMode(mode: ThemeMode) {
@@ -335,6 +503,68 @@ class MaterialsViewModel(application: Application) : AndroidViewModel(applicatio
                 emitMessage("Deleted site ${site.name}.")
             }.onFailure { e ->
                 emitMessage(e.localizedMessage ?: "Cannot delete site.")
+            }
+        }
+    }
+
+    fun saveWorkAssignment(
+        editingId: String?,
+        houseNumber: String,
+        agencyName: String,
+        title: String,
+        siteId: String,
+        status: WorkStatus,
+        targetDateMillis: Long?,
+        assignedToUid: String,
+        assignedToName: String,
+        notes: String,
+        onSuccess: () -> Unit
+    ) {
+        viewModelScope.launch {
+            _actionBusy.value = true
+            val res = activeRepo.value.saveWorkAssignment(
+                editingId = editingId,
+                houseNumber = houseNumber,
+                agencyName = agencyName,
+                title = title,
+                siteId = siteId,
+                status = status,
+                targetDateMillis = targetDateMillis,
+                assignedToUid = assignedToUid,
+                assignedToName = assignedToName,
+                notes = notes
+            )
+            _actionBusy.value = false
+            res.onSuccess {
+                emitMessage(if (editingId == null) "Work assigned." else "Work assignment updated.")
+                onSuccess()
+            }.onFailure { e ->
+                emitMessage(e.localizedMessage ?: "Could not save work assignment.")
+            }
+        }
+    }
+
+    fun updateWorkStatus(assignment: WorkAssignment, newStatus: WorkStatus) {
+        if (assignment.status == newStatus) return
+        viewModelScope.launch {
+            val res = activeRepo.value.updateWorkStatus(assignment, newStatus)
+            res.onSuccess {
+                emitMessage("${assignment.houseNumber}: ${newStatus.label}")
+            }.onFailure { e ->
+                emitMessage(e.localizedMessage ?: "Failed to update status.")
+            }
+        }
+    }
+
+    fun deleteWorkAssignment(assignment: WorkAssignment) {
+        viewModelScope.launch {
+            _actionBusy.value = true
+            val res = activeRepo.value.deleteWorkAssignment(assignment.id)
+            _actionBusy.value = false
+            res.onSuccess {
+                emitMessage("Deleted work for ${assignment.houseNumber}.")
+            }.onFailure { e ->
+                emitMessage(e.localizedMessage ?: "Could not delete work assignment.")
             }
         }
     }

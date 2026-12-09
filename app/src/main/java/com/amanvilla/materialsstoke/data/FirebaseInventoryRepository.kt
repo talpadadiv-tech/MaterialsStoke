@@ -9,6 +9,8 @@ import com.amanvilla.materialsstoke.model.Site
 import com.amanvilla.materialsstoke.model.TeamMember
 import com.amanvilla.materialsstoke.model.UserRole
 import com.amanvilla.materialsstoke.model.UserSession
+import com.amanvilla.materialsstoke.model.WorkAssignment
+import com.amanvilla.materialsstoke.model.WorkStatus
 import com.amanvilla.materialsstoke.model.normalizeMaterialKey
 import com.amanvilla.materialsstoke.model.normalizeName
 import com.amanvilla.materialsstoke.util.ImportParseResult
@@ -40,6 +42,9 @@ class FirebaseInventoryRepository(private val context: Context) : InventoryRepos
     private val _teamMembers = MutableStateFlow<List<TeamMember>>(emptyList())
     override val teamMembers: StateFlow<List<TeamMember>> = _teamMembers.asStateFlow()
 
+    private val _workAssignments = MutableStateFlow<List<WorkAssignment>>(emptyList())
+    override val workAssignments: StateFlow<List<WorkAssignment>> = _workAssignments.asStateFlow()
+
     private val _isSyncing = MutableStateFlow(false)
     override val isSyncing: StateFlow<Boolean> = _isSyncing.asStateFlow()
 
@@ -48,6 +53,7 @@ class FirebaseInventoryRepository(private val context: Context) : InventoryRepos
 
     private var sitesListener: ListenerRegistration? = null
     private var materialsListener: ListenerRegistration? = null
+    private var workAssignmentsListener: ListenerRegistration? = null
     private var roleListener: ListenerRegistration? = null
     private var teamListener: ListenerRegistration? = null
 
@@ -274,6 +280,33 @@ class FirebaseInventoryRepository(private val context: Context) : InventoryRepos
         if (session.role.canManageTeam) {
             attachTeamListener(firestore)
         }
+
+        workAssignmentsListener = firestore.collection(COL_WORK_ASSIGNMENTS)
+            .orderBy("updatedAt", Query.Direction.DESCENDING)
+            .addSnapshotListener { snap, _ ->
+                if (snap != null) {
+                    _workAssignments.value = snap.documents.map { doc ->
+                        WorkAssignment(
+                            id = doc.id,
+                            houseNumber = doc.getString("houseNumber").orEmpty(),
+                            agencyName = doc.getString("agencyName").orEmpty(),
+                            title = doc.getString("title").orEmpty(),
+                            siteId = doc.getString("siteId").orEmpty(),
+                            siteName = doc.getString("siteName").orEmpty(),
+                            status = WorkStatus.fromString(doc.getString("status")),
+                            targetDateMillis = doc.getLong("targetDateMillis"),
+                            assignedToUid = doc.getString("assignedToUid").orEmpty(),
+                            assignedToName = doc.getString("assignedToName").orEmpty(),
+                            notes = doc.getString("notes").orEmpty(),
+                            createdAt = doc.getLong("createdAt") ?: 0L,
+                            updatedByUid = doc.getString("updatedByUid").orEmpty(),
+                            updatedByName = doc.getString("updatedByName").orEmpty(),
+                            updatedAt = doc.getLong("updatedAt") ?: 0L
+                        )
+                    }
+                }
+                _isSyncing.value = false
+            }
     }
 
     private fun attachTeamListener(firestore: FirebaseFirestore) {
@@ -300,6 +333,8 @@ class FirebaseInventoryRepository(private val context: Context) : InventoryRepos
         sitesListener = null
         materialsListener?.remove()
         materialsListener = null
+        workAssignmentsListener?.remove()
+        workAssignmentsListener = null
         roleListener?.remove()
         roleListener = null
         teamListener?.remove()
@@ -505,6 +540,17 @@ class FirebaseInventoryRepository(private val context: Context) : InventoryRepos
                     }
                     batch.commit().await()
                 }
+                val linkedWork = firestore.collection(COL_WORK_ASSIGNMENTS)
+                    .whereEqualTo("siteId", editingId)
+                    .get()
+                    .await()
+                if (!linkedWork.isEmpty) {
+                    val batch = firestore.batch()
+                    linkedWork.documents.forEach { workDoc ->
+                        batch.update(workDoc.reference, "siteName", cleanName)
+                    }
+                    batch.commit().await()
+                }
             }
             Result.success(Unit)
         } catch (e: Exception) {
@@ -531,6 +577,102 @@ class FirebaseInventoryRepository(private val context: Context) : InventoryRepos
                 )
             }
             firestore.collection(COL_SITES).document(siteId).delete().await()
+            Result.success(Unit)
+        } catch (e: Exception) {
+            Result.failure(e)
+        }
+    }
+
+    override suspend fun saveWorkAssignment(
+        editingId: String?,
+        houseNumber: String,
+        agencyName: String,
+        title: String,
+        siteId: String,
+        status: WorkStatus,
+        targetDateMillis: Long?,
+        assignedToUid: String,
+        assignedToName: String,
+        notes: String
+    ): Result<Unit> {
+        val actor = _session.value ?: return Result.failure(IllegalStateException("Not signed in"))
+        val firestore = db ?: return Result.failure(IllegalStateException("Firestore unavailable"))
+
+        val cleanHouse = houseNumber.trim()
+        val cleanAgency = agencyName.trim()
+        val cleanTitle = title.trim()
+        if (cleanHouse.isEmpty()) {
+            return Result.failure(IllegalArgumentException("House / Unit number is required."))
+        }
+        if (cleanAgency.isEmpty()) {
+            return Result.failure(IllegalArgumentException("Agency / Contractor name is required."))
+        }
+        if (cleanTitle.isEmpty()) {
+            return Result.failure(IllegalArgumentException("Work description is required."))
+        }
+
+        val site = if (siteId.isNotBlank()) _sites.value.firstOrNull { it.id == siteId } else null
+
+        return try {
+            val now = System.currentTimeMillis()
+            val docRef = if (editingId != null) {
+                firestore.collection(COL_WORK_ASSIGNMENTS).document(editingId)
+            } else {
+                firestore.collection(COL_WORK_ASSIGNMENTS).document()
+            }
+            val payload = mutableMapOf<String, Any?>(
+                "id" to docRef.id,
+                "houseNumber" to cleanHouse,
+                "agencyName" to cleanAgency,
+                "title" to cleanTitle,
+                "siteId" to (site?.id ?: ""),
+                "siteName" to (site?.name ?: ""),
+                "status" to status.firestoreValue,
+                "targetDateMillis" to targetDateMillis,
+                "assignedToUid" to assignedToUid.trim(),
+                "assignedToName" to assignedToName.trim(),
+                "notes" to notes.trim(),
+                "updatedByUid" to actor.uid,
+                "updatedByName" to actor.displayName,
+                "updatedAt" to now
+            )
+            if (editingId == null) {
+                payload["createdAt"] = now
+            }
+            docRef.set(payload, SetOptions.merge()).await()
+            Result.success(Unit)
+        } catch (e: Exception) {
+            Result.failure(e)
+        }
+    }
+
+    override suspend fun updateWorkStatus(assignment: WorkAssignment, newStatus: WorkStatus): Result<Unit> {
+        val actor = _session.value ?: return Result.failure(IllegalStateException("Not signed in"))
+        val firestore = db ?: return Result.failure(IllegalStateException("Firestore unavailable"))
+        return try {
+            val now = System.currentTimeMillis()
+            firestore.collection(COL_WORK_ASSIGNMENTS)
+                .document(assignment.id)
+                .update(
+                    mapOf(
+                        "status" to newStatus.firestoreValue,
+                        "updatedByUid" to actor.uid,
+                        "updatedByName" to actor.displayName,
+                        "updatedAt" to now
+                    )
+                )
+                .await()
+            Result.success(Unit)
+        } catch (e: Exception) {
+            Result.failure(e)
+        }
+    }
+
+    override suspend fun deleteWorkAssignment(assignmentId: String): Result<Unit> {
+        _session.value ?: return Result.failure(IllegalStateException("Not signed in"))
+        val firestore = db ?: return Result.failure(IllegalStateException("Firestore unavailable"))
+        return try {
+            firestore.collection(COL_WORK_ASSIGNMENTS).document(assignmentId).delete().await()
             Result.success(Unit)
         } catch (e: Exception) {
             Result.failure(e)
@@ -698,6 +840,7 @@ class FirebaseInventoryRepository(private val context: Context) : InventoryRepos
         _session.value = null
         _sites.value = emptyList()
         _materials.value = emptyList()
+        _workAssignments.value = emptyList()
         _teamMembers.value = emptyList()
     }
 
@@ -706,5 +849,6 @@ class FirebaseInventoryRepository(private val context: Context) : InventoryRepos
         private const val COL_TEAM_DIRECTORY = "teamDirectory"
         private const val COL_SITES = "sites"
         private const val COL_MATERIALS = "materials"
+        private const val COL_WORK_ASSIGNMENTS = "workAssignments"
     }
 }

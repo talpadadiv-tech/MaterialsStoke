@@ -57,7 +57,43 @@ enum class DuplicateStrategy(val label: String) {
 enum class MainTab(val label: String) {
     STOCK("Stock"),
     SITES("Sites"),
+    WORK("Work"),
     WORKSPACE("Workspace")
+}
+
+enum class WorkStatus(val firestoreValue: String, val label: String) {
+    PENDING("pending", "Pending"),
+    IN_PROGRESS("in_progress", "In Progress"),
+    DONE("done", "Done");
+
+    fun next(): WorkStatus = when (this) {
+        PENDING -> IN_PROGRESS
+        IN_PROGRESS -> DONE
+        DONE -> PENDING
+    }
+
+    companion object {
+        fun fromString(value: String?): WorkStatus {
+            return entries.firstOrNull {
+                it.firestoreValue.equals(value?.trim(), ignoreCase = true) ||
+                    it.label.equals(value?.trim(), ignoreCase = true)
+            } ?: PENDING
+        }
+    }
+}
+
+enum class WorkStatusFilter(val label: String) {
+    ALL("All"),
+    PENDING("Pending"),
+    IN_PROGRESS("In Progress"),
+    DONE("Done")
+}
+
+enum class WorkSortOption(val label: String) {
+    RECENTLY_UPDATED("Recently Updated"),
+    TARGET_DATE_SOONEST("Target Date"),
+    HOUSE_ASC("House A-Z"),
+    AGENCY_ASC("Agency A-Z")
 }
 
 object MaterialCatalog {
@@ -148,6 +184,40 @@ data class StockKpi(
     val lowStockCount: Int = 0,
     val outOfStockCount: Int = 0,
     val totalUnits: Double = 0.0
+)
+
+const val WORK_ASSIGNEE_ALL = "__ALL__"
+const val WORK_ASSIGNEE_ME = "__ME__"
+
+data class WorkAssignment(
+    val id: String = "",
+    val houseNumber: String = "",
+    val agencyName: String = "",
+    val title: String = "",
+    val siteId: String = "",
+    val siteName: String = "",
+    val status: WorkStatus = WorkStatus.PENDING,
+    val targetDateMillis: Long? = null,
+    val assignedToUid: String = "",
+    val assignedToName: String = "",
+    val notes: String = "",
+    val createdAt: Long = 0L,
+    val updatedByUid: String = "",
+    val updatedByName: String = "",
+    val updatedAt: Long = 0L
+)
+
+data class WorkKpi(
+    val totalCount: Int = 0,
+    val pendingCount: Int = 0,
+    val inProgressCount: Int = 0,
+    val doneCount: Int = 0
+)
+
+data class AssigneeOption(
+    val uid: String = "",
+    val name: String = "",
+    val roleLabel: String = ""
 )
 
 data class ImportSummary(
