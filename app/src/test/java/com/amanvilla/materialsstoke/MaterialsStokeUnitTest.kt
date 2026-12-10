@@ -2,13 +2,18 @@ package com.amanvilla.materialsstoke
 
 import com.amanvilla.materialsstoke.data.NotificationSyncState
 import com.amanvilla.materialsstoke.model.BOOTSTRAP_SUPERVISOR_EMAIL
+import com.amanvilla.materialsstoke.model.DailyLaborEntry
 import com.amanvilla.materialsstoke.model.MaterialItem
 import com.amanvilla.materialsstoke.model.Site
 import com.amanvilla.materialsstoke.model.StockStatus
 import com.amanvilla.materialsstoke.model.UserRole
 import com.amanvilla.materialsstoke.model.WorkAssignment
 import com.amanvilla.materialsstoke.model.WorkStatus
+import com.amanvilla.materialsstoke.model.defaultLaborAgencies
+import com.amanvilla.materialsstoke.model.normalizeAgencyType
 import com.amanvilla.materialsstoke.model.normalizeMaterialKey
+import com.amanvilla.materialsstoke.util.DailyReportData
+import com.amanvilla.materialsstoke.util.JpgReportExporter
 import com.amanvilla.materialsstoke.util.StockSerializer
 import com.amanvilla.materialsstoke.util.WhatsAppShareHelper
 import com.amanvilla.materialsstoke.util.formatQuantity
@@ -233,5 +238,41 @@ class MaterialsStokeUnitTest {
         )
         assertEquals(1, filteredSites.size)
         assertEquals("s-other", filteredSites.first().id)
+    }
+
+    @Test
+    fun laborAttendance_totalsDefaultsAndWhatsAppReport() {
+        val defaults = defaultLaborAgencies()
+        assertTrue(defaults.size >= 20)
+        assertEquals("Contractors", normalizeAgencyType("Contractors"))
+        assertEquals("Plumbers", normalizeAgencyType("Plumber"))
+
+        val entry = DailyLaborEntry(
+            id = "2026-12-09__default_agency_01",
+            date = "2026-12-09",
+            agencyId = "default_agency_01",
+            agencyName = "નવિનભાઈ",
+            agencyType = "Contractors",
+            karigarCount = 3,
+            majurCount = 4,
+            saliyaKarigarCount = 2,
+            saliyaMajurCount = 1,
+            sentingKarigarCount = 1,
+            sentingMajurCount = 2
+        )
+        assertEquals(6, entry.totalKarigar)
+        assertEquals(7, entry.totalMajur)
+        assertEquals(13, entry.totalWorkers)
+
+        val text = JpgReportExporter.generateDailyReportWhatsAppText(
+            DailyReportData(
+                siteName = "Amanvilla",
+                date = "2026-12-09",
+                entries = listOf(entry)
+            )
+        )
+        assertTrue(text.contains("Amanvilla"))
+        assertTrue(text.contains("નવિનભાઈ"))
+        assertTrue(text.contains("13"))
     }
 }

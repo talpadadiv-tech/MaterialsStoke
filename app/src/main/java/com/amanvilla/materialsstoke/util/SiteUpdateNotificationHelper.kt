@@ -99,7 +99,7 @@ object SiteUpdateNotificationHelper {
                 notificationId = SUMMARY_SITE_ID,
                 title = "${updates.size} Site Updates",
                 body = "Latest: ${latest.name} updated by $actor",
-                targetTab = MainTab.SITES
+                targetTab = MainTab.STOCK
             )
             return
         }
@@ -116,7 +116,7 @@ object SiteUpdateNotificationHelper {
                 notificationId = ("site:" + site.id).hashCode(),
                 title = title,
                 body = body,
-                targetTab = MainTab.SITES
+                targetTab = MainTab.STOCK
             )
         }
     }

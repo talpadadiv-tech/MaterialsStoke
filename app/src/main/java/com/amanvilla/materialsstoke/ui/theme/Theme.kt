@@ -57,6 +57,12 @@ val StatusInStock = Color(0xFF15803D)
 val StatusLowStock = Color(0xFFD97706)
 val StatusOutOfStock = Color(0xFFDC2626)
 
+// Attendance & Report Accent Colors
+val SafetyAmber = Color(0xFFF59E0B)
+val SafetyAmberDark = Color(0xFFD97706)
+val NavyDark = Color(0xFF0F172A)
+val LabourBlue = Color(0xFF0284C7)
+
 @Immutable
 data class BlueprintStatusColors(
     val inStock: Color,

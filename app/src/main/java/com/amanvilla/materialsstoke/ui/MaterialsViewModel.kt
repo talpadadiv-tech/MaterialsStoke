@@ -1,12 +1,19 @@
 package com.amanvilla.materialsstoke.ui
 
 import android.app.Application
+import android.content.Context
+import android.graphics.Bitmap
 import androidx.lifecycle.AndroidViewModel
 import androidx.lifecycle.viewModelScope
 import com.amanvilla.materialsstoke.MaterialsStokeApp
 import com.amanvilla.materialsstoke.data.InventoryRepository
+import com.amanvilla.materialsstoke.model.AgencyPeriodSummary
 import com.amanvilla.materialsstoke.model.AssigneeOption
+import com.amanvilla.materialsstoke.model.AttendanceSubTab
+import com.amanvilla.materialsstoke.model.DailyDateSummary
+import com.amanvilla.materialsstoke.model.DailyLaborEntry
 import com.amanvilla.materialsstoke.model.DuplicateStrategy
+import com.amanvilla.materialsstoke.model.LaborAgency
 import com.amanvilla.materialsstoke.model.MainTab
 import com.amanvilla.materialsstoke.model.MaterialItem
 import com.amanvilla.materialsstoke.model.Site
@@ -25,9 +32,16 @@ import com.amanvilla.materialsstoke.model.WorkKpi
 import com.amanvilla.materialsstoke.model.WorkSortOption
 import com.amanvilla.materialsstoke.model.WorkStatus
 import com.amanvilla.materialsstoke.model.WorkStatusFilter
+import com.amanvilla.materialsstoke.model.normalizeAgencyType
 import com.amanvilla.materialsstoke.model.normalizeName
+import com.amanvilla.materialsstoke.util.BillingPeriod
+import com.amanvilla.materialsstoke.util.CycleReportData
+import com.amanvilla.materialsstoke.util.DailyReportData
 import com.amanvilla.materialsstoke.util.ImportParseResult
+import com.amanvilla.materialsstoke.util.JpgReportExporter
+import com.amanvilla.materialsstoke.util.LunarCycleHelper
 import com.amanvilla.materialsstoke.util.StockSerializer
+import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.flow.MutableSharedFlow
 import kotlinx.coroutines.flow.MutableStateFlow
@@ -41,6 +55,7 @@ import kotlinx.coroutines.flow.flatMapLatest
 import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
 
 @OptIn(ExperimentalCoroutinesApi::class)
 class MaterialsViewModel(application: Application) : AndroidViewModel(application) {
@@ -49,6 +64,7 @@ class MaterialsViewModel(application: Application) : AndroidViewModel(applicatio
     private val themePreferences = app.themePreferences
     private val firebaseRepo = app.firebaseRepository
     private val demoRepo = app.demoRepository
+    private val localLaborRepo = app.localLaborRepository
 
     private val _useDemoMode = MutableStateFlow(false)
 
@@ -82,6 +98,14 @@ class MaterialsViewModel(application: Application) : AndroidViewModel(applicatio
     val allWorkAssignments: StateFlow<List<WorkAssignment>> = activeRepo
         .flatMapLatest { it.workAssignments }
         .stateIn(viewModelScope, SharingStarted.Eagerly, emptyList())
+
+    val allLaborAgencies: StateFlow<List<LaborAgency>> = localLaborRepo.laborAgencies
+
+    val activeLaborAgencies: StateFlow<List<LaborAgency>> = allLaborAgencies
+        .map { list -> list.filter { it.isActive } }
+        .stateIn(viewModelScope, SharingStarted.Eagerly, emptyList())
+
+    val allLaborEntries: StateFlow<List<DailyLaborEntry>> = localLaborRepo.laborEntries
 
     val isSyncing: StateFlow<Boolean> = activeRepo
         .flatMapLatest { it.isSyncing }
@@ -291,6 +315,71 @@ class MaterialsViewModel(application: Application) : AndroidViewModel(applicatio
         }
         .stateIn(viewModelScope, SharingStarted.Eagerly, WorkKpi())
 
+    private val _attendanceSubTab = MutableStateFlow(AttendanceSubTab.DAILY_LOG)
+    val attendanceSubTab: StateFlow<AttendanceSubTab> = _attendanceSubTab.asStateFlow()
+
+    private val _selectedAttendanceDate = MutableStateFlow(LunarCycleHelper.getTodayIsoString())
+    val selectedAttendanceDate: StateFlow<String> = _selectedAttendanceDate.asStateFlow()
+
+    private val _selectedBillingPeriod = MutableStateFlow(LunarCycleHelper.getCycleForDate())
+    val selectedBillingPeriod: StateFlow<BillingPeriod> = _selectedBillingPeriod.asStateFlow()
+
+    val dailyLaborEntries: StateFlow<List<DailyLaborEntry>> = combine(
+        allLaborEntries,
+        selectedAttendanceDate
+    ) { entries, date ->
+        entries.filter { it.date == date }
+    }.stateIn(viewModelScope, SharingStarted.Eagerly, emptyList())
+
+    val cycleSummaries: StateFlow<List<AgencyPeriodSummary>> = combine(
+        allLaborEntries,
+        selectedBillingPeriod
+    ) { entries, period ->
+        entries
+            .filter { it.date in period.startDate..period.endDate && it.totalWorkers > 0 }
+            .groupBy { it.agencyId }
+            .map { (agencyId, group) ->
+                val latest = group.maxByOrNull { it.updatedAt } ?: group.first()
+                AgencyPeriodSummary(
+                    agencyId = agencyId,
+                    agencyName = latest.agencyName,
+                    agencyType = latest.agencyType,
+                    totalKarigar = group.sumOf { it.totalKarigar },
+                    totalMajur = group.sumOf { it.totalMajur },
+                    totalWorkers = group.sumOf { it.totalWorkers },
+                    daysPresent = group.map { it.date }.distinct().size,
+                    saliyaKarigar = group.sumOf { it.saliyaKarigarCount },
+                    saliyaMajur = group.sumOf { it.saliyaMajurCount },
+                    sentingKarigar = group.sumOf { it.sentingKarigarCount },
+                    sentingMajur = group.sumOf { it.sentingMajurCount },
+                    generalKarigar = group.sumOf { it.karigarCount },
+                    generalMajur = group.sumOf { it.majurCount },
+                    epoxyCount = group.sumOf { it.epoxyCount },
+                    waterproofingCount = group.sumOf { it.waterproofingCount }
+                )
+            }
+            .sortedByDescending { it.totalWorkers }
+    }.stateIn(viewModelScope, SharingStarted.Eagerly, emptyList())
+
+    val cycleDailySummaries: StateFlow<List<DailyDateSummary>> = combine(
+        allLaborEntries,
+        selectedBillingPeriod
+    ) { entries, period ->
+        entries
+            .filter { it.date in period.startDate..period.endDate && it.totalWorkers > 0 }
+            .groupBy { it.date }
+            .map { (date, group) ->
+                DailyDateSummary(
+                    date = date,
+                    totalKarigar = group.sumOf { it.totalKarigar },
+                    totalMajur = group.sumOf { it.totalMajur },
+                    totalWorkers = group.sumOf { it.totalWorkers },
+                    agencyCount = group.map { it.agencyId }.distinct().size
+                )
+            }
+            .sortedBy { it.date }
+    }.stateIn(viewModelScope, SharingStarted.Eagerly, emptyList())
+
     init {
         viewModelScope.launch {
             _authLoading.value = true
@@ -348,6 +437,7 @@ class MaterialsViewModel(application: Application) : AndroidViewModel(applicatio
         _workStatusFilter.value = WorkStatusFilter.ALL
         _workAssigneeFilter.value = WORK_ASSIGNEE_ALL
         _workAgencyFilter.value = null
+        _attendanceSubTab.value = AttendanceSubTab.DAILY_LOG
         _activeTab.value = MainTab.STOCK
     }
 
@@ -566,6 +656,348 @@ class MaterialsViewModel(application: Application) : AndroidViewModel(applicatio
             }.onFailure { e ->
                 emitMessage(e.localizedMessage ?: "Could not delete work assignment.")
             }
+        }
+    }
+
+    // --- Attendance & Agency Labor Tracking ---
+
+    private fun currentProjectDisplayName(): String {
+        return sites.value.firstOrNull()?.name?.ifBlank { "Amanvilla" } ?: "Amanvilla"
+    }
+
+    fun setAttendanceSubTab(subTab: AttendanceSubTab) {
+        _attendanceSubTab.value = subTab
+    }
+
+    fun setSelectedAttendanceDate(date: String) {
+        _selectedAttendanceDate.value = date
+    }
+
+    fun setBillingPeriod(period: BillingPeriod) {
+        _selectedBillingPeriod.value = period
+    }
+
+    fun setCustomBillingPeriod(startDate: String, endDate: String) {
+        val startDisplay = LunarCycleHelper.formatDateForDisplay(startDate)
+        val endDisplay = LunarCycleHelper.formatDateForDisplay(endDate)
+        _selectedBillingPeriod.value = BillingPeriod(
+            id = "custom_${startDate}_$endDate",
+            title = "Custom Billing Range",
+            subtitle = "$startDisplay – $endDisplay",
+            startDate = startDate,
+            endDate = endDate,
+            isLunar = false
+        )
+    }
+
+    fun saveLaborEntry(
+        agencyId: String,
+        agencyName: String,
+        agencyType: String = "",
+        karigarCount: Int = 0,
+        majurCount: Int = 0,
+        saliyaKarigarCount: Int = 0,
+        saliyaMajurCount: Int = 0,
+        sentingKarigarCount: Int = 0,
+        sentingMajurCount: Int = 0,
+        epoxyCount: Int = 0,
+        waterproofingCount: Int = 0,
+        locationOrTask: String = "",
+        remarks: String = ""
+    ) {
+        viewModelScope.launch {
+            val date = _selectedAttendanceDate.value
+            val existing = dailyLaborEntries.value.firstOrNull { it.agencyId == agencyId }
+            val entry = DailyLaborEntry(
+                id = existing?.id ?: "${date}__${agencyId}",
+                date = date,
+                agencyId = agencyId,
+                agencyName = agencyName,
+                agencyType = normalizeAgencyType(agencyType.ifEmpty { existing?.agencyType ?: "" }),
+                karigarCount = karigarCount,
+                majurCount = majurCount,
+                saliyaKarigarCount = saliyaKarigarCount,
+                saliyaMajurCount = saliyaMajurCount,
+                sentingKarigarCount = sentingKarigarCount,
+                sentingMajurCount = sentingMajurCount,
+                epoxyCount = epoxyCount,
+                waterproofingCount = waterproofingCount,
+                locationOrTask = if (locationOrTask.isNotBlank()) locationOrTask else existing?.locationOrTask.orEmpty(),
+                remarks = if (remarks.isNotBlank()) remarks else existing?.remarks.orEmpty()
+            )
+            localLaborRepo.saveLaborEntry(entry).onFailure { e ->
+                emitMessage(e.localizedMessage ?: "Failed to save attendance.")
+            }
+        }
+    }
+
+    fun quickIncrementWorker(entry: DailyLaborEntry, craftType: String) {
+        viewModelScope.launch {
+            val updated = when (craftType) {
+                "karigar" -> entry.copy(karigarCount = entry.karigarCount + 1)
+                "majur" -> entry.copy(majurCount = entry.majurCount + 1)
+                "saliyaKarigar" -> entry.copy(saliyaKarigarCount = entry.saliyaKarigarCount + 1)
+                "saliyaMajur" -> entry.copy(saliyaMajurCount = entry.saliyaMajurCount + 1)
+                "sentingKarigar" -> entry.copy(sentingKarigarCount = entry.sentingKarigarCount + 1)
+                "sentingMajur" -> entry.copy(sentingMajurCount = entry.sentingMajurCount + 1)
+                "epoxy" -> entry.copy(epoxyCount = entry.epoxyCount + 1)
+                "waterproofing" -> entry.copy(waterproofingCount = entry.waterproofingCount + 1)
+                else -> entry
+            }
+            localLaborRepo.saveLaborEntry(updated).onFailure { e ->
+                emitMessage(e.localizedMessage ?: "Failed to update count.")
+            }
+        }
+    }
+
+    fun saveBulkLaborEntries(entries: List<DailyLaborEntry>) {
+        viewModelScope.launch {
+            _actionBusy.value = true
+            val res = localLaborRepo.saveBulkLaborEntries(entries)
+            _actionBusy.value = false
+            res.onSuccess {
+                emitMessage("Saved daily attendance sheet.")
+            }.onFailure { e ->
+                emitMessage(e.localizedMessage ?: "Failed to save bulk attendance.")
+            }
+        }
+    }
+
+    fun deleteLaborEntry(entry: DailyLaborEntry) {
+        viewModelScope.launch {
+            val idToDelete = entry.id.ifBlank { "${entry.date}__${entry.agencyId}" }
+            localLaborRepo.deleteLaborEntry(idToDelete).onFailure { e ->
+                emitMessage(e.localizedMessage ?: "Failed to delete entry.")
+            }
+        }
+    }
+
+    fun addLaborAgency(
+        name: String,
+        agencyType: String,
+        trade: String = "",
+        contactPerson: String = "",
+        phone: String = "",
+        hasSubTypes: Boolean = false,
+        isEpoxyWaterproofing: Boolean = false,
+        isOnlyKarigar: Boolean = false
+    ) {
+        viewModelScope.launch {
+            localLaborRepo.addLaborAgency(
+                name = name,
+                agencyType = agencyType,
+                trade = trade,
+                contactPerson = contactPerson,
+                phone = phone,
+                hasSubTypes = hasSubTypes,
+                isEpoxyWaterproofing = isEpoxyWaterproofing,
+                isOnlyKarigar = isOnlyKarigar
+            ).onSuccess {
+                emitMessage("Agency '$name' added.")
+            }.onFailure { e ->
+                emitMessage(e.localizedMessage ?: "Failed to add agency.")
+            }
+        }
+    }
+
+    fun updateLaborAgency(agency: LaborAgency) {
+        viewModelScope.launch {
+            localLaborRepo.updateLaborAgency(agency).onSuccess {
+                emitMessage("Updated ${agency.name}.")
+            }.onFailure { e ->
+                emitMessage(e.localizedMessage ?: "Failed to update agency.")
+            }
+        }
+    }
+
+    fun toggleLaborAgencyActive(agency: LaborAgency) {
+        viewModelScope.launch {
+            localLaborRepo.updateLaborAgency(agency.copy(isActive = !agency.isActive)).onFailure { e ->
+                emitMessage(e.localizedMessage ?: "Failed to update agency status.")
+            }
+        }
+    }
+
+    fun deleteLaborAgency(agency: LaborAgency) {
+        viewModelScope.launch {
+            localLaborRepo.deleteLaborAgency(agency.id).onSuccess {
+                emitMessage("Deleted ${agency.name}.")
+            }.onFailure { e ->
+                emitMessage(e.localizedMessage ?: "Failed to delete agency.")
+            }
+        }
+    }
+
+    fun resetLaborAgenciesToDefault() {
+        viewModelScope.launch {
+            _actionBusy.value = true
+            val res = localLaborRepo.resetLaborAgenciesToDefault()
+            _actionBusy.value = false
+            res.onSuccess {
+                emitMessage("Agencies reset to standard Amanvilla agency list.")
+            }.onFailure { e ->
+                emitMessage(e.localizedMessage ?: "Failed to reset agencies.")
+            }
+        }
+    }
+
+    fun getCompleteDailyEntries(): List<DailyLaborEntry> {
+        return JpgReportExporter.buildCompleteDailyEntries(
+            agencies = activeLaborAgencies.value,
+            existingEntries = dailyLaborEntries.value,
+            date = _selectedAttendanceDate.value
+        )
+    }
+
+    fun getCompleteCycleSummaries(): List<AgencyPeriodSummary> {
+        return JpgReportExporter.buildCompleteCycleSummaries(
+            agencies = activeLaborAgencies.value,
+            existingSummaries = cycleSummaries.value
+        )
+    }
+
+    suspend fun exportDailyReportBitmap(): Bitmap = withContext(Dispatchers.Default) {
+        val completeEntries = getCompleteDailyEntries().filter { it.totalWorkers > 0 }
+        val data = DailyReportData(
+            siteName = currentProjectDisplayName(),
+            date = _selectedAttendanceDate.value,
+            entries = completeEntries
+        )
+        JpgReportExporter.generateDailyReportBitmap(data)
+    }
+
+    suspend fun exportCycleReportBitmap(): Bitmap = withContext(Dispatchers.Default) {
+        val completeSummaries = getCompleteCycleSummaries().filter { it.totalWorkers > 0 }
+        val period = _selectedBillingPeriod.value
+        val data = CycleReportData(
+            siteName = currentProjectDisplayName(),
+            cycleTitle = period.title,
+            dateRange = "${LunarCycleHelper.formatDateForDisplay(period.startDate)} to ${LunarCycleHelper.formatDateForDisplay(period.endDate)}",
+            summaries = completeSummaries,
+            totalDays = cycleDailySummaries.value.size
+        )
+        JpgReportExporter.generateCycleReportBitmap(data)
+    }
+
+    fun shareDailyReport(context: Context) {
+        viewModelScope.launch {
+            val bitmap = exportDailyReportBitmap()
+            val dateStr = _selectedAttendanceDate.value
+            val fileName = "Daily_Labor_Report_$dateStr"
+            val uri = JpgReportExporter.saveBitmapToCache(context, bitmap, fileName)
+            if (uri != null) {
+                JpgReportExporter.shareReport(
+                    context,
+                    uri,
+                    "Daily Site Labor Report ($dateStr) - ${currentProjectDisplayName()}"
+                )
+            } else {
+                emitMessage("Failed to generate report image for sharing.")
+            }
+        }
+    }
+
+    fun shareDailyReportWhatsAppText(context: Context) {
+        val activeEntries = getCompleteDailyEntries().filter { it.totalWorkers > 0 }
+        val data = DailyReportData(
+            siteName = currentProjectDisplayName(),
+            date = _selectedAttendanceDate.value,
+            entries = activeEntries
+        )
+        val text = JpgReportExporter.generateDailyReportWhatsAppText(data)
+        JpgReportExporter.shareTextToWhatsApp(
+            context,
+            text,
+            "Daily Site Labor Report - ${currentProjectDisplayName()}"
+        )
+    }
+
+    fun copyDailyReportWhatsAppText(context: Context) {
+        val activeEntries = getCompleteDailyEntries().filter { it.totalWorkers > 0 }
+        val data = DailyReportData(
+            siteName = currentProjectDisplayName(),
+            date = _selectedAttendanceDate.value,
+            entries = activeEntries
+        )
+        val text = JpgReportExporter.generateDailyReportWhatsAppText(data)
+        JpgReportExporter.copyToClipboard(context, text, "Daily Site Report")
+        emitMessage("Daily report text copied to clipboard for WhatsApp!")
+    }
+
+    fun shareCycleReport(context: Context) {
+        viewModelScope.launch {
+            val bitmap = exportCycleReportBitmap()
+            val period = _selectedBillingPeriod.value
+            val fileName = "Cycle_Labor_Report_${period.startDate}_to_${period.endDate}"
+            val uri = JpgReportExporter.saveBitmapToCache(context, bitmap, fileName)
+            if (uri != null) {
+                JpgReportExporter.shareReport(
+                    context,
+                    uri,
+                    "Site Labor Cycle Report (${period.title}) - ${currentProjectDisplayName()}"
+                )
+            } else {
+                emitMessage("Failed to generate report image for sharing.")
+            }
+        }
+    }
+
+    fun shareCycleReportWhatsAppText(context: Context) {
+        val period = _selectedBillingPeriod.value
+        val activeSummaries = getCompleteCycleSummaries().filter { it.totalWorkers > 0 }
+        val data = CycleReportData(
+            siteName = currentProjectDisplayName(),
+            cycleTitle = period.title,
+            dateRange = "${LunarCycleHelper.formatDateForDisplay(period.startDate)} to ${LunarCycleHelper.formatDateForDisplay(period.endDate)}",
+            summaries = activeSummaries,
+            totalDays = cycleDailySummaries.value.size
+        )
+        val text = JpgReportExporter.generateCycleReportWhatsAppText(data)
+        JpgReportExporter.shareTextToWhatsApp(
+            context,
+            text,
+            "Cycle Labor Report - ${currentProjectDisplayName()}"
+        )
+    }
+
+    fun copyCycleReportWhatsAppText(context: Context) {
+        val period = _selectedBillingPeriod.value
+        val activeSummaries = getCompleteCycleSummaries().filter { it.totalWorkers > 0 }
+        val data = CycleReportData(
+            siteName = currentProjectDisplayName(),
+            cycleTitle = period.title,
+            dateRange = "${LunarCycleHelper.formatDateForDisplay(period.startDate)} to ${LunarCycleHelper.formatDateForDisplay(period.endDate)}",
+            summaries = activeSummaries,
+            totalDays = cycleDailySummaries.value.size
+        )
+        val text = JpgReportExporter.generateCycleReportWhatsAppText(data)
+        JpgReportExporter.copyToClipboard(context, text, "Cycle Site Report")
+        emitMessage("Cycle report text copied to clipboard for WhatsApp!")
+    }
+
+    fun saveDailyReportToGallery(context: Context) {
+        viewModelScope.launch {
+            val bitmap = exportDailyReportBitmap()
+            val dateStr = _selectedAttendanceDate.value
+            val title = "SiteLabor_Daily_$dateStr"
+            val success = JpgReportExporter.saveBitmapToGallery(context, bitmap, title)
+            emitMessage(
+                if (success) "Daily report JPG saved to Pictures/SiteReports!"
+                else "Failed to save JPG to gallery."
+            )
+        }
+    }
+
+    fun saveCycleReportToGallery(context: Context) {
+        viewModelScope.launch {
+            val bitmap = exportCycleReportBitmap()
+            val period = _selectedBillingPeriod.value
+            val title = "SiteLabor_Cycle_${period.startDate}"
+            val success = JpgReportExporter.saveBitmapToGallery(context, bitmap, title)
+            emitMessage(
+                if (success) "Cycle report JPG saved to Pictures/SiteReports!"
+                else "Failed to save JPG to gallery."
+            )
         }
     }
 

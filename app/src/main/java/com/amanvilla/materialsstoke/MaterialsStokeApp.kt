@@ -3,6 +3,7 @@ package com.amanvilla.materialsstoke
 import android.app.Application
 import com.amanvilla.materialsstoke.data.DemoInventoryRepository
 import com.amanvilla.materialsstoke.data.FirebaseInventoryRepository
+import com.amanvilla.materialsstoke.data.LocalLaborRepository
 import com.amanvilla.materialsstoke.data.ThemePreferences
 import com.google.firebase.FirebaseApp
 
@@ -15,6 +16,9 @@ class MaterialsStokeApp : Application() {
         private set
 
     lateinit var demoRepository: DemoInventoryRepository
+        private set
+
+    lateinit var localLaborRepository: LocalLaborRepository
         private set
 
     override fun onCreate() {
@@ -30,5 +34,6 @@ class MaterialsStokeApp : Application() {
         themePreferences = ThemePreferences(this)
         firebaseRepository = FirebaseInventoryRepository(this)
         demoRepository = DemoInventoryRepository(this)
+        localLaborRepository = LocalLaborRepository(this)
     }
 }

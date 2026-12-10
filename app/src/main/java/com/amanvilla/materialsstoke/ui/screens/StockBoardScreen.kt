@@ -885,7 +885,7 @@ private fun MaterialFormDialog(
 
                 if (sites.isEmpty()) {
                     Text(
-                        text = "Please create at least one construction site in the Sites tab before adding materials.",
+                        text = "Site 'Amanvilla' is still syncing. Please wait a moment and try again.",
                         style = MaterialTheme.typography.bodyMedium,
                         color = MaterialTheme.colorScheme.error
                     )

@@ -56,7 +56,7 @@ enum class DuplicateStrategy(val label: String) {
 
 enum class MainTab(val label: String) {
     STOCK("Stock"),
-    SITES("Sites"),
+    ATTENDANCE("Attendance"),
     WORK("Work"),
     WORKSPACE("Workspace")
 }

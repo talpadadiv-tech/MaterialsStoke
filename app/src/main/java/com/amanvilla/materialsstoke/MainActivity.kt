@@ -19,8 +19,8 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.outlined.Add
-import androidx.compose.material.icons.outlined.Apartment
 import androidx.compose.material.icons.outlined.Assignment
+import androidx.compose.material.icons.outlined.Engineering
 import androidx.compose.material.icons.outlined.Inventory2
 import androidx.compose.material.icons.outlined.Settings
 import androidx.compose.material3.CircularProgressIndicator
@@ -55,10 +55,10 @@ import com.amanvilla.materialsstoke.model.MainTab
 import com.amanvilla.materialsstoke.ui.MaterialsViewModel
 import com.amanvilla.materialsstoke.ui.components.RoleBadge
 import com.amanvilla.materialsstoke.ui.screens.AuthScreen
-import com.amanvilla.materialsstoke.ui.screens.SitesScreen
 import com.amanvilla.materialsstoke.ui.screens.StockBoardScreen
 import com.amanvilla.materialsstoke.ui.screens.WorkScreen
 import com.amanvilla.materialsstoke.ui.screens.WorkspaceScreen
+import com.amanvilla.materialsstoke.ui.screens.attendance.AttendanceScreen
 import com.amanvilla.materialsstoke.ui.theme.MaterialsStokeTheme
 import com.amanvilla.materialsstoke.util.SiteUpdateNotificationHelper
 import com.amanvilla.materialsstoke.util.WhatsAppShareHelper
@@ -125,6 +125,15 @@ fun MaterialsStokeRoot(
     val workAgencyFilter by viewModel.workAgencyFilter.collectAsStateWithLifecycle()
     val workSortOption by viewModel.workSortOption.collectAsStateWithLifecycle()
 
+    val attendanceSubTab by viewModel.attendanceSubTab.collectAsStateWithLifecycle()
+    val selectedAttendanceDate by viewModel.selectedAttendanceDate.collectAsStateWithLifecycle()
+    val dailyLaborEntries by viewModel.dailyLaborEntries.collectAsStateWithLifecycle()
+    val allLaborAgencies by viewModel.allLaborAgencies.collectAsStateWithLifecycle()
+    val activeLaborAgencies by viewModel.activeLaborAgencies.collectAsStateWithLifecycle()
+    val selectedBillingPeriod by viewModel.selectedBillingPeriod.collectAsStateWithLifecycle()
+    val cycleSummaries by viewModel.cycleSummaries.collectAsStateWithLifecycle()
+    val cycleDailySummaries by viewModel.cycleDailySummaries.collectAsStateWithLifecycle()
+
     val isSyncing by viewModel.isSyncing.collectAsStateWithLifecycle()
 
     val snackbarHostState = remember { SnackbarHostState() }
@@ -137,7 +146,6 @@ fun MaterialsStokeRoot(
         }
     }
     var showAddMaterialDialog by remember { mutableStateOf(false) }
-    var showAddSiteDialog by remember { mutableStateOf(false) }
     var showAddWorkDialog by remember { mutableStateOf(false) }
 
     LaunchedEffect(Unit) {
@@ -227,11 +235,12 @@ fun MaterialsStokeRoot(
                                         )
                                     }
                                 }
+                                val projectLabel = sites.firstOrNull()?.name?.ifBlank { "Amanvilla" } ?: "Amanvilla"
                                 Text(
                                     text = if (currentSession.isDemo) {
-                                        "Offline Demo • ${sites.size} sites"
+                                        "Offline Demo • $projectLabel"
                                     } else {
-                                        "Live Cloud • ${sites.size} sites"
+                                        "Live Cloud • $projectLabel"
                                     },
                                     style = MaterialTheme.typography.labelSmall,
                                     color = MaterialTheme.colorScheme.onSurfaceVariant
@@ -257,10 +266,10 @@ fun MaterialsStokeRoot(
                             label = { Text(MainTab.STOCK.label) }
                         )
                         NavigationBarItem(
-                            selected = activeTab == MainTab.SITES,
-                            onClick = { viewModel.setActiveTab(MainTab.SITES) },
-                            icon = { Icon(Icons.Outlined.Apartment, contentDescription = null) },
-                            label = { Text(MainTab.SITES.label) }
+                            selected = activeTab == MainTab.ATTENDANCE,
+                            onClick = { viewModel.setActiveTab(MainTab.ATTENDANCE) },
+                            icon = { Icon(Icons.Outlined.Engineering, contentDescription = null) },
+                            label = { Text(MainTab.ATTENDANCE.label) }
                         )
                         NavigationBarItem(
                             selected = activeTab == MainTab.WORK,
@@ -284,14 +293,6 @@ fun MaterialsStokeRoot(
                             contentColor = MaterialTheme.colorScheme.onPrimary
                         ) {
                             Icon(Icons.Outlined.Add, contentDescription = "Add Material")
-                        }
-                    } else if (canEdit && activeTab == MainTab.SITES) {
-                        FloatingActionButton(
-                            onClick = { showAddSiteDialog = true },
-                            containerColor = MaterialTheme.colorScheme.primary,
-                            contentColor = MaterialTheme.colorScheme.onPrimary
-                        ) {
-                            Icon(Icons.Outlined.Add, contentDescription = "Add Site")
                         }
                     } else if (activeTab == MainTab.WORK) {
                         FloatingActionButton(
@@ -337,18 +338,49 @@ fun MaterialsStokeRoot(
                             )
                         }
 
-                        MainTab.SITES -> {
-                            SitesScreen(
-                                sites = sites,
-                                materials = allMaterials,
-                                canEdit = canEdit,
-                                showAddSiteDialog = showAddSiteDialog,
-                                onDismissAddSiteDialog = { showAddSiteDialog = false },
-                                onOpenSiteStock = { site ->
-                                    viewModel.openSiteOnStockBoard(site.id)
-                                },
-                                onSaveSite = viewModel::saveSite,
-                                onDeleteSite = viewModel::deleteSite
+                        MainTab.ATTENDANCE -> {
+                            val projectLabel = sites.firstOrNull()?.name?.ifBlank { "Amanvilla" } ?: "Amanvilla"
+                            val completeDaily = remember(dailyLaborEntries, activeLaborAgencies, selectedAttendanceDate) {
+                                viewModel.getCompleteDailyEntries()
+                            }
+                            val completeCycle = remember(cycleSummaries, activeLaborAgencies) {
+                                viewModel.getCompleteCycleSummaries()
+                            }
+                            AttendanceScreen(
+                                siteName = projectLabel,
+                                subTab = attendanceSubTab,
+                                onSelectSubTab = viewModel::setAttendanceSubTab,
+                                selectedDate = selectedAttendanceDate,
+                                dailyEntries = dailyLaborEntries,
+                                allAgencies = allLaborAgencies,
+                                activeAgencies = activeLaborAgencies,
+                                selectedPeriod = selectedBillingPeriod,
+                                cycleSummaries = cycleSummaries,
+                                cycleDailySummaries = cycleDailySummaries,
+                                completeDailyEntries = completeDaily,
+                                completeCycleSummaries = completeCycle,
+                                onDateSelected = viewModel::setSelectedAttendanceDate,
+                                onSaveEntry = viewModel::saveLaborEntry,
+                                onSaveBulkEntries = viewModel::saveBulkLaborEntries,
+                                onDeleteEntry = viewModel::deleteLaborEntry,
+                                onQuickIncrement = viewModel::quickIncrementWorker,
+                                onSelectPeriod = viewModel::setBillingPeriod,
+                                onCustomRangeSelected = viewModel::setCustomBillingPeriod,
+                                onAddAgency = viewModel::addLaborAgency,
+                                onUpdateAgency = viewModel::updateLaborAgency,
+                                onToggleAgencyActive = viewModel::toggleLaborAgencyActive,
+                                onDeleteAgency = viewModel::deleteLaborAgency,
+                                onResetAgencies = viewModel::resetLaborAgenciesToDefault,
+                                onShareDailyJpg = { viewModel.shareDailyReport(context) },
+                                onShareDailyWhatsAppText = { viewModel.shareDailyReportWhatsAppText(context) },
+                                onCopyDailyWhatsAppText = { viewModel.copyDailyReportWhatsAppText(context) },
+                                onSaveDailyJpg = { viewModel.saveDailyReportToGallery(context) },
+                                onShareCycleJpg = { viewModel.shareCycleReport(context) },
+                                onShareCycleWhatsAppText = { viewModel.shareCycleReportWhatsAppText(context) },
+                                onCopyCycleWhatsAppText = { viewModel.copyCycleReportWhatsAppText(context) },
+                                onSaveCycleJpg = { viewModel.saveCycleReportToGallery(context) },
+                                onGenerateDailyBitmap = viewModel::exportDailyReportBitmap,
+                                onGenerateCycleBitmap = viewModel::exportCycleReportBitmap
                             )
                         }
 
