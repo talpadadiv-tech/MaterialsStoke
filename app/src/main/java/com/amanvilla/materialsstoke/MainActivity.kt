@@ -10,6 +10,8 @@ import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.compose.setContent
 import androidx.activity.enableEdgeToEdge
 import androidx.activity.result.contract.ActivityResultContracts
+import androidx.compose.foundation.clickable
+import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -33,6 +35,7 @@ import androidx.compose.material3.NavigationBarItem
 import androidx.compose.material3.Scaffold
 import androidx.compose.material3.SnackbarHost
 import androidx.compose.material3.SnackbarHostState
+import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.TopAppBar
 import androidx.compose.material3.TopAppBarDefaults
@@ -41,6 +44,7 @@ import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -51,6 +55,7 @@ import androidx.core.content.ContextCompat
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.lifecycle.viewmodel.compose.viewModel
 import com.amanvilla.materialsstoke.data.NotificationSyncState
+import com.amanvilla.materialsstoke.model.DailyLaborEntry
 import com.amanvilla.materialsstoke.model.MainTab
 import com.amanvilla.materialsstoke.ui.MaterialsViewModel
 import com.amanvilla.materialsstoke.ui.components.RoleBadge
@@ -58,7 +63,9 @@ import com.amanvilla.materialsstoke.ui.screens.AuthScreen
 import com.amanvilla.materialsstoke.ui.screens.StockBoardScreen
 import com.amanvilla.materialsstoke.ui.screens.WorkScreen
 import com.amanvilla.materialsstoke.ui.screens.WorkspaceScreen
+import com.amanvilla.materialsstoke.ui.screens.attendance.AgencyEntryScreen
 import com.amanvilla.materialsstoke.ui.screens.attendance.AttendanceScreen
+import com.amanvilla.materialsstoke.ui.screens.attendance.BulkDailyEntryScreen
 import com.amanvilla.materialsstoke.ui.theme.MaterialsStokeTheme
 import com.amanvilla.materialsstoke.util.SiteUpdateNotificationHelper
 import com.amanvilla.materialsstoke.util.WhatsAppShareHelper
@@ -147,6 +154,9 @@ fun MaterialsStokeRoot(
     }
     var showAddMaterialDialog by remember { mutableStateOf(false) }
     var showAddWorkDialog by remember { mutableStateOf(false) }
+    var isFastSheetOpen by rememberSaveable { mutableStateOf(false) }
+    var showAgencyEntrySheet by remember { mutableStateOf(false) }
+    var agencyEntryToEdit by remember { mutableStateOf<DailyLaborEntry?>(null) }
 
     LaunchedEffect(Unit) {
         viewModel.snackbarEvents.collect { msg ->
@@ -209,7 +219,8 @@ fun MaterialsStokeRoot(
         } else {
             val canEdit = currentSession.role.canEdit
 
-            Scaffold(
+            Box(modifier = Modifier.fillMaxSize()) {
+                Scaffold(
                 containerColor = MaterialTheme.colorScheme.background,
                 snackbarHost = { SnackbarHost(hostState = snackbarHostState) },
                 topBar = {
@@ -380,7 +391,12 @@ fun MaterialsStokeRoot(
                                 onCopyCycleWhatsAppText = { viewModel.copyCycleReportWhatsAppText(context) },
                                 onSaveCycleJpg = { viewModel.saveCycleReportToGallery(context) },
                                 onGenerateDailyBitmap = viewModel::exportDailyReportBitmap,
-                                onGenerateCycleBitmap = viewModel::exportCycleReportBitmap
+                                onGenerateCycleBitmap = viewModel::exportCycleReportBitmap,
+                                onOpenBulkSheet = { isFastSheetOpen = true },
+                                onOpenAgencyEntry = { entry ->
+                                    agencyEntryToEdit = entry
+                                    showAgencyEntrySheet = true
+                                }
                             )
                         }
 
@@ -452,6 +468,54 @@ fun MaterialsStokeRoot(
                         }
                     }
                 }
+            }
+
+            if (isFastSheetOpen) {
+                Surface(
+                    modifier = Modifier
+                        .fillMaxSize()
+                        .clickable(
+                            interactionSource = remember { MutableInteractionSource() },
+                            indication = null,
+                            onClick = {}
+                        )
+                ) {
+                    BulkDailyEntryScreen(
+                        date = selectedAttendanceDate,
+                        agencies = activeLaborAgencies,
+                        existingEntries = dailyLaborEntries,
+                        onDismiss = { isFastSheetOpen = false },
+                        onSaveAll = { entries ->
+                            viewModel.saveBulkLaborEntries(entries)
+                            isFastSheetOpen = false
+                        }
+                    )
+                }
+            }
+
+            if (showAgencyEntrySheet) {
+                Surface(
+                    modifier = Modifier
+                        .fillMaxSize()
+                        .clickable(
+                            interactionSource = remember { MutableInteractionSource() },
+                            indication = null,
+                            onClick = {}
+                        )
+                ) {
+                    AgencyEntryScreen(
+                        date = selectedAttendanceDate,
+                        initialEntry = agencyEntryToEdit,
+                        availableAgencies = activeLaborAgencies,
+                        existingEntries = dailyLaborEntries,
+                        onDismiss = {
+                            showAgencyEntrySheet = false
+                            agencyEntryToEdit = null
+                        },
+                        onSave = viewModel::saveLaborEntry
+                    )
+                }
+            }
             }
         }
     }

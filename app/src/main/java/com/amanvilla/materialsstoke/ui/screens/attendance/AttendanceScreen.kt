@@ -96,7 +96,9 @@ fun AttendanceScreen(
     onCopyCycleWhatsAppText: () -> Unit,
     onSaveCycleJpg: () -> Unit,
     onGenerateDailyBitmap: suspend () -> Bitmap,
-    onGenerateCycleBitmap: suspend () -> Bitmap
+    onGenerateCycleBitmap: suspend () -> Bitmap,
+    onOpenBulkSheet: (() -> Unit)? = null,
+    onOpenAgencyEntry: ((DailyLaborEntry?) -> Unit)? = null
 ) {
     var isFastSheetOpen by rememberSaveable { mutableStateOf(false) }
 
@@ -161,7 +163,14 @@ fun AttendanceScreen(
                         onDeleteEntry = onDeleteEntry,
                         onShareJpg = onShareDailyJpg,
                         onShareWhatsAppText = onShareDailyWhatsAppText,
-                        onOpenBulkSheet = { isFastSheetOpen = true },
+                        onOpenBulkSheet = {
+                            if (onOpenBulkSheet != null) {
+                                onOpenBulkSheet()
+                            } else {
+                                isFastSheetOpen = true
+                            }
+                        },
+                        onOpenAgencyEntry = onOpenAgencyEntry,
                         onQuickIncrement = onQuickIncrement
                     )
                 }
@@ -215,7 +224,10 @@ fun AttendanceScreen(
     if (isFastSheetOpen) {
         Dialog(
             onDismissRequest = { isFastSheetOpen = false },
-            properties = DialogProperties(usePlatformDefaultWidth = false)
+            properties = DialogProperties(
+                usePlatformDefaultWidth = false,
+                decorFitsSystemWindows = false
+            )
         ) {
             BulkDailyEntryScreen(
                 date = selectedDate,

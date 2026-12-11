@@ -99,6 +99,7 @@ fun DailyAttendanceScreen(
     onShareJpg: () -> Unit,
     onShareWhatsAppText: () -> Unit = {},
     onOpenBulkSheet: (() -> Unit)? = null,
+    onOpenAgencyEntry: ((DailyLaborEntry?) -> Unit)? = null,
     onQuickIncrement: (DailyLaborEntry, String) -> Unit = { _, _ -> }
 ) {
     val context = LocalContext.current
@@ -111,6 +112,15 @@ fun DailyAttendanceScreen(
             onOpenBulkSheet()
         } else {
             showBulkSheetDialog = true
+        }
+    }
+
+    val openSingleEntry: (DailyLaborEntry?) -> Unit = { entry ->
+        if (onOpenAgencyEntry != null) {
+            onOpenAgencyEntry(entry)
+        } else {
+            entryToEdit = entry
+            showSingleEntryDialog = true
         }
     }
 
@@ -398,10 +408,7 @@ fun DailyAttendanceScreen(
                 }
 
                 FilledTonalButton(
-                    onClick = {
-                        entryToEdit = null
-                        showSingleEntryDialog = true
-                    },
+                    onClick = { openSingleEntry(null) },
                     modifier = Modifier.weight(1f).height(42.dp),
                     shape = RoundedCornerShape(10.dp),
                     contentPadding = PaddingValues(horizontal = 8.dp)
@@ -653,10 +660,7 @@ fun DailyAttendanceScreen(
                                 horizontalArrangement = Arrangement.End
                             ) {
                                 IconButton(
-                                    onClick = {
-                                        entryToEdit = entry
-                                        showSingleEntryDialog = true
-                                    },
+                                    onClick = { openSingleEntry(entry) },
                                     modifier = Modifier.size(34.dp)
                                 ) {
                                     Icon(
