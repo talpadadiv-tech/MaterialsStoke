@@ -6,6 +6,7 @@ import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
@@ -56,6 +57,7 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.amanvilla.materialsstoke.model.LaborAgency
@@ -110,20 +112,6 @@ fun DailyAttendanceScreen(
         } else {
             showBulkSheetDialog = true
         }
-    }
-
-    if (showBulkSheetDialog) {
-        BulkDailyEntryScreen(
-            date = selectedDate,
-            agencies = activeAgencies,
-            existingEntries = dailyEntries,
-            onDismiss = { showBulkSheetDialog = false },
-            onSaveAll = {
-                onSaveBulkEntries(it)
-                showBulkSheetDialog = false
-            }
-        )
-        return
     }
 
     val todayIso = LunarCycleHelper.getTodayIsoString()
@@ -392,13 +380,21 @@ fun DailyAttendanceScreen(
             ) {
                 Button(
                     onClick = openBulkSheet,
-                    modifier = Modifier.weight(1.3f).height(42.dp),
+                    modifier = Modifier.weight(1.35f).height(42.dp),
                     shape = RoundedCornerShape(10.dp),
+                    contentPadding = PaddingValues(horizontal = 8.dp),
                     colors = ButtonDefaults.buttonColors(containerColor = SafetyAmberDark)
                 ) {
                     Icon(Icons.Default.FlashOn, contentDescription = null, modifier = Modifier.size(16.dp))
                     Spacer(modifier = Modifier.width(4.dp))
-                    Text("Fast Daily Sheet", fontWeight = FontWeight.Bold, fontSize = 12.sp)
+                    Text(
+                        text = "Fast Daily Sheet",
+                        fontWeight = FontWeight.Bold,
+                        fontSize = 12.sp,
+                        maxLines = 1,
+                        softWrap = false,
+                        overflow = TextOverflow.Ellipsis
+                    )
                 }
 
                 FilledTonalButton(
@@ -407,17 +403,25 @@ fun DailyAttendanceScreen(
                         showSingleEntryDialog = true
                     },
                     modifier = Modifier.weight(1f).height(42.dp),
-                    shape = RoundedCornerShape(10.dp)
+                    shape = RoundedCornerShape(10.dp),
+                    contentPadding = PaddingValues(horizontal = 8.dp)
                 ) {
                     Icon(Icons.Default.Add, contentDescription = null, modifier = Modifier.size(16.dp))
                     Spacer(modifier = Modifier.width(3.dp))
-                    Text("Add Entry", fontSize = 12.sp)
+                    Text(
+                        text = "Add Entry",
+                        fontSize = 12.sp,
+                        maxLines = 1,
+                        softWrap = false,
+                        overflow = TextOverflow.Ellipsis
+                    )
                 }
 
                 OutlinedButton(
                     onClick = onShareJpg,
                     modifier = Modifier.height(42.dp),
-                    shape = RoundedCornerShape(10.dp)
+                    shape = RoundedCornerShape(10.dp),
+                    contentPadding = PaddingValues(horizontal = 12.dp)
                 ) {
                     Icon(Icons.Default.Share, contentDescription = "Share JPG", modifier = Modifier.size(16.dp))
                 }
@@ -426,6 +430,7 @@ fun DailyAttendanceScreen(
                     onClick = onShareWhatsAppText,
                     modifier = Modifier.height(42.dp),
                     shape = RoundedCornerShape(10.dp),
+                    contentPadding = PaddingValues(horizontal = 12.dp),
                     colors = ButtonDefaults.buttonColors(containerColor = Color(0xFF25D366), contentColor = Color.White)
                 ) {
                     Icon(Icons.Default.Chat, contentDescription = "Share WhatsApp Text", modifier = Modifier.size(16.dp))
@@ -688,6 +693,7 @@ fun DailyAttendanceScreen(
     // Dialogs
     if (showSingleEntryDialog) {
         AgencyEntryDialog(
+            date = selectedDate,
             initialEntry = entryToEdit,
             availableAgencies = activeAgencies,
             existingEntries = dailyEntries,
@@ -702,7 +708,10 @@ fun DailyAttendanceScreen(
             agencies = activeAgencies,
             existingEntries = dailyEntries,
             onDismiss = { showBulkSheetDialog = false },
-            onSaveAll = onSaveBulkEntries
+            onSaveAll = { entries ->
+                onSaveBulkEntries(entries)
+                showBulkSheetDialog = false
+            }
         )
     }
 
@@ -845,10 +854,13 @@ private fun QuickDateChip(
     ) {
         Text(
             text = label,
-            fontSize = 12.sp,
+            fontSize = 11.sp,
+            maxLines = 1,
+            softWrap = false,
+            overflow = TextOverflow.Ellipsis,
             fontWeight = if (selected) FontWeight.Bold else FontWeight.Normal,
             color = if (selected) MaterialTheme.colorScheme.onPrimaryContainer else MaterialTheme.colorScheme.onSurfaceVariant,
-            modifier = Modifier.padding(horizontal = 10.dp, vertical = 4.dp)
+            modifier = Modifier.padding(horizontal = 8.dp, vertical = 4.dp)
         )
     }
 }

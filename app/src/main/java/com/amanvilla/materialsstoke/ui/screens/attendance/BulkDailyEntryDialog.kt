@@ -56,8 +56,11 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import androidx.compose.ui.window.Dialog
+import androidx.compose.ui.window.DialogProperties
 import com.amanvilla.materialsstoke.model.LaborAgency
 import com.amanvilla.materialsstoke.model.CANONICAL_AGENCY_ORDER
 import com.amanvilla.materialsstoke.model.DailyLaborEntry
@@ -83,13 +86,18 @@ fun BulkDailyEntryDialog(
     onDismiss: () -> Unit,
     onSaveAll: (List<DailyLaborEntry>) -> Unit
 ) {
-    BulkDailyEntryScreen(
-        date = date,
-        agencies = agencies,
-        existingEntries = existingEntries,
-        onDismiss = onDismiss,
-        onSaveAll = onSaveAll
-    )
+    Dialog(
+        onDismissRequest = onDismiss,
+        properties = DialogProperties(usePlatformDefaultWidth = false)
+    ) {
+        BulkDailyEntryScreen(
+            date = date,
+            agencies = agencies,
+            existingEntries = existingEntries,
+            onDismiss = onDismiss,
+            onSaveAll = onSaveAll
+        )
+    }
 }
 
 @OptIn(ExperimentalMaterial3Api::class)
@@ -244,7 +252,9 @@ fun BulkDailyEntryScreen(
                         Text(
                             "દૈનિક હાજરી પત્રક (Daily Sheet)",
                             fontWeight = FontWeight.Bold,
-                            fontSize = 16.sp
+                            fontSize = 16.sp,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis
                         )
                         Text(
                             LunarCycleHelper.formatDateForDisplay(date),
@@ -343,7 +353,13 @@ fun BulkDailyEntryScreen(
                     ) {
                         Icon(Icons.Default.DoneAll, contentDescription = null, modifier = Modifier.size(20.dp))
                         Spacer(modifier = Modifier.width(8.dp))
-                        Text("Save All Attendance / હાજરી સાચવો", fontWeight = FontWeight.Bold, fontSize = 14.sp)
+                        Text(
+                            text = "Save All Attendance / હાજરી સાચવો",
+                            fontWeight = FontWeight.Bold,
+                            fontSize = 14.sp,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis
+                        )
                     }
                 }
             }
@@ -423,7 +439,9 @@ fun BulkDailyEntryScreen(
                                         text = agency.name,
                                         fontWeight = FontWeight.Bold,
                                         fontSize = 15.sp,
-                                        color = MaterialTheme.colorScheme.onSurface
+                                        color = MaterialTheme.colorScheme.onSurface,
+                                        maxLines = 1,
+                                        overflow = TextOverflow.Ellipsis
                                     )
                                     if (agency.trade.isNotBlank()) {
                                         Spacer(modifier = Modifier.width(6.dp))
@@ -431,7 +449,8 @@ fun BulkDailyEntryScreen(
                                             text = "• ${agency.trade}",
                                             fontSize = 11.sp,
                                             color = MaterialTheme.colorScheme.onSurfaceVariant,
-                                            maxLines = 1
+                                            maxLines = 1,
+                                            overflow = TextOverflow.Ellipsis
                                         )
                                     }
                                 }
@@ -689,7 +708,7 @@ private fun ContractorSubRow(
         Surface(
             shape = RoundedCornerShape(4.dp),
             color = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.7f),
-            modifier = Modifier.width(44.dp)
+            modifier = Modifier.width(52.dp)
         ) {
             Text(
                 text = title,
@@ -697,7 +716,8 @@ private fun ContractorSubRow(
                 fontWeight = FontWeight.Bold,
                 color = MaterialTheme.colorScheme.onSurfaceVariant,
                 textAlign = androidx.compose.ui.text.style.TextAlign.Center,
-                modifier = Modifier.padding(vertical = 4.dp)
+                maxLines = 1,
+                modifier = Modifier.padding(horizontal = 3.dp, vertical = 4.dp)
             )
         }
 
@@ -791,7 +811,8 @@ private fun MiniStepper(
                         fontSize = 10.sp,
                         fontWeight = FontWeight.Medium,
                         color = if (count > 0) accentColor else MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.7f),
-                        maxLines = 1
+                        maxLines = 1,
+                        softWrap = false
                     )
                     Spacer(modifier = Modifier.width(2.dp))
                     Text(
@@ -799,7 +820,8 @@ private fun MiniStepper(
                         fontWeight = FontWeight.ExtraBold,
                         fontSize = 13.sp,
                         color = if (count > 0) accentColor else MaterialTheme.colorScheme.onSurfaceVariant,
-                        maxLines = 1
+                        maxLines = 1,
+                        softWrap = false
                     )
                 }
             }
