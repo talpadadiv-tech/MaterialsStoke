@@ -290,6 +290,7 @@ class FirebaseInventoryRepository(private val context: Context) : InventoryRepos
                 if (snap != null) {
                     val mappedWork = snap.documents.map { it.toWorkAssignment() }
                     _workAssignments.value = mappedWork
+                    PendingWorkWidgetStore.saveAndNotify(context, mappedWork)
                     val activeSession = _session.value ?: session
                     val newWork = notificationSyncState.consumeNewWorkUpdates(
                         uid = activeSession.uid,
@@ -829,6 +830,7 @@ class FirebaseInventoryRepository(private val context: Context) : InventoryRepos
     override fun signOut() {
         stopRealtimeListeners()
         SiteUpdatesWorker.cancel(context)
+        PendingWorkWidgetStore.clearAndNotify(context)
         try {
             auth?.signOut()
         } catch (_: Exception) {

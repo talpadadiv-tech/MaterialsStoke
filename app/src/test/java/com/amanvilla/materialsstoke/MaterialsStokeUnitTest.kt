@@ -1,6 +1,7 @@
 package com.amanvilla.materialsstoke
 
 import com.amanvilla.materialsstoke.data.NotificationSyncState
+import com.amanvilla.materialsstoke.data.PendingWorkWidgetStore
 import com.amanvilla.materialsstoke.model.BOOTSTRAP_SUPERVISOR_EMAIL
 import com.amanvilla.materialsstoke.model.DailyLaborEntry
 import com.amanvilla.materialsstoke.model.MaterialItem
@@ -274,5 +275,44 @@ class MaterialsStokeUnitTest {
         assertTrue(text.contains("Amanvilla"))
         assertTrue(text.contains("નવિનભાઈ"))
         assertTrue(text.contains("13"))
+    }
+
+    @Test
+    fun pendingWorkWidget_filtersUnfinishedAndFormatsLines() {
+        val pending = WorkAssignment(
+            id = "w1",
+            houseNumber = "196",
+            agencyName = "Patel Plaster",
+            title = "Elevation bricks column",
+            status = WorkStatus.PENDING,
+            updatedAt = 2_000L
+        )
+        val inProgress = WorkAssignment(
+            id = "w2",
+            houseNumber = "195",
+            agencyName = "Apex Electricals",
+            title = "Motor panel wire change",
+            status = WorkStatus.IN_PROGRESS,
+            updatedAt = 3_000L
+        )
+        val done = WorkAssignment(
+            id = "w3",
+            houseNumber = "194",
+            agencyName = "Shree Plumbing",
+            title = "Concealed piping",
+            status = WorkStatus.DONE,
+            updatedAt = 4_000L
+        )
+
+        val filtered = PendingWorkWidgetStore.filterPendingForWidget(listOf(pending, inProgress, done))
+        assertEquals(listOf("w2", "w1"), filtered.map { it.id })
+
+        val (p1, s1) = PendingWorkWidgetStore.formatWidgetItemLines(pending)
+        assertEquals("196 — Elevation bricks column", p1)
+        assertEquals("Patel Plaster", s1)
+
+        val (p2, s2) = PendingWorkWidgetStore.formatWidgetItemLines(inProgress)
+        assertEquals("195 — Motor panel wire change", p2)
+        assertEquals("Apex Electricals • In Progress", s2)
     }
 }

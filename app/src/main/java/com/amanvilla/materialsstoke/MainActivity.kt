@@ -69,18 +69,23 @@ import com.amanvilla.materialsstoke.ui.screens.attendance.BulkDailyEntryScreen
 import com.amanvilla.materialsstoke.ui.theme.MaterialsStokeTheme
 import com.amanvilla.materialsstoke.util.SiteUpdateNotificationHelper
 import com.amanvilla.materialsstoke.util.WhatsAppShareHelper
+import com.amanvilla.materialsstoke.widget.PendingWorkWidgetProvider
 
 class MainActivity : ComponentActivity() {
     private var pendingOpenTab by mutableStateOf<MainTab?>(null)
+    private var pendingOpenAddWork by mutableStateOf(false)
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         pendingOpenTab = extractTab(intent)
+        pendingOpenAddWork = extractOpenAddWork(intent)
         enableEdgeToEdge()
         setContent {
             MaterialsStokeRoot(
                 pendingOpenTab = pendingOpenTab,
-                onConsumedOpenTab = { pendingOpenTab = null }
+                pendingOpenAddWork = pendingOpenAddWork,
+                onConsumedOpenTab = { pendingOpenTab = null },
+                onConsumedOpenAddWork = { pendingOpenAddWork = false }
             )
         }
     }
@@ -89,11 +94,16 @@ class MainActivity : ComponentActivity() {
         super.onNewIntent(intent)
         setIntent(intent)
         pendingOpenTab = extractTab(intent)
+        pendingOpenAddWork = extractOpenAddWork(intent)
     }
 
     private fun extractTab(intent: Intent?): MainTab? {
         val raw = intent?.getStringExtra(SiteUpdateNotificationHelper.EXTRA_OPEN_TAB) ?: return null
         return MainTab.entries.firstOrNull { it.name == raw }
+    }
+
+    private fun extractOpenAddWork(intent: Intent?): Boolean {
+        return intent?.getBooleanExtra(PendingWorkWidgetProvider.EXTRA_OPEN_ADD_WORK, false) == true
     }
 }
 
@@ -101,7 +111,9 @@ class MainActivity : ComponentActivity() {
 @Composable
 fun MaterialsStokeRoot(
     pendingOpenTab: MainTab? = null,
+    pendingOpenAddWork: Boolean = false,
     onConsumedOpenTab: () -> Unit = {},
+    onConsumedOpenAddWork: () -> Unit = {},
     viewModel: MaterialsViewModel = viewModel()
 ) {
     val context = LocalContext.current
@@ -164,10 +176,17 @@ fun MaterialsStokeRoot(
         }
     }
 
-    LaunchedEffect(session, pendingOpenTab) {
-        if (session != null && pendingOpenTab != null) {
-            viewModel.setActiveTab(pendingOpenTab)
-            onConsumedOpenTab()
+    LaunchedEffect(session, pendingOpenTab, pendingOpenAddWork) {
+        if (session != null) {
+            if (pendingOpenTab != null) {
+                viewModel.setActiveTab(pendingOpenTab)
+                onConsumedOpenTab()
+            }
+            if (pendingOpenAddWork) {
+                viewModel.setActiveTab(MainTab.WORK)
+                showAddWorkDialog = true
+                onConsumedOpenAddWork()
+            }
         }
     }
 

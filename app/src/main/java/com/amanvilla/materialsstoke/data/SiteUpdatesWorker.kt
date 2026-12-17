@@ -1,5 +1,7 @@
 package com.amanvilla.materialsstoke.data
 
+import android.appwidget.AppWidgetManager
+import android.content.ComponentName
 import android.content.Context
 import androidx.work.Constraints
 import androidx.work.CoroutineWorker
@@ -9,10 +11,12 @@ import androidx.work.PeriodicWorkRequestBuilder
 import androidx.work.WorkManager
 import androidx.work.WorkerParameters
 import com.amanvilla.materialsstoke.util.SiteUpdateNotificationHelper
+import com.amanvilla.materialsstoke.widget.PendingWorkWidgetProvider
 import com.google.firebase.FirebaseApp
 import com.google.firebase.auth.FirebaseAuth
 import com.google.firebase.firestore.FirebaseFirestore
 import com.google.firebase.firestore.FirebaseFirestoreException
+import com.google.firebase.firestore.Query
 import kotlinx.coroutines.tasks.await
 import java.util.concurrent.TimeUnit
 
@@ -23,7 +27,11 @@ class SiteUpdatesWorker(
 
     override suspend fun doWork(): Result {
         val context = applicationContext
-        if (!SiteUpdateNotificationHelper.hasNotificationPermission(context)) {
+        val canNotify = SiteUpdateNotificationHelper.hasNotificationPermission(context)
+        val hasWidgets = AppWidgetManager.getInstance(context)
+            .getAppWidgetIds(ComponentName(context, PendingWorkWidgetProvider::class.java))
+            .isNotEmpty()
+        if (!canNotify && !hasWidgets) {
             return Result.success()
         }
 
@@ -44,7 +52,23 @@ class SiteUpdatesWorker(
             val lastWorkTs = syncState.getLastWorkTimestamp(user.uid)
             val lastSiteTs = syncState.getLastSiteTimestamp(user.uid)
 
-            if (lastWorkTs > 0L) {
+            if (hasWidgets) {
+                val allWorkSnap = firestore.collection(COL_WORK_ASSIGNMENTS)
+                    .orderBy("updatedAt", Query.Direction.DESCENDING)
+                    .get()
+                    .await()
+                val allWorks = allWorkSnap.documents.map { it.toWorkAssignment() }
+                PendingWorkWidgetStore.saveAndNotify(context, allWorks)
+
+                if (canNotify && lastWorkTs > 0L) {
+                    val newWorks = syncState.consumeNewWorkUpdates(
+                        uid = user.uid,
+                        currentDisplayName = displayName,
+                        items = allWorks
+                    )
+                    SiteUpdateNotificationHelper.notifyWorkUpdates(context, newWorks)
+                }
+            } else if (canNotify && lastWorkTs > 0L) {
                 val workSnap = firestore.collection(COL_WORK_ASSIGNMENTS)
                     .whereGreaterThan("updatedAt", lastWorkTs)
                     .get()
@@ -58,7 +82,7 @@ class SiteUpdatesWorker(
                 SiteUpdateNotificationHelper.notifyWorkUpdates(context, newWorks)
             }
 
-            if (lastSiteTs > 0L) {
+            if (canNotify && lastSiteTs > 0L) {
                 val siteSnap = firestore.collection(COL_SITES)
                     .whereGreaterThan("updatedAt", lastSiteTs)
                     .get()

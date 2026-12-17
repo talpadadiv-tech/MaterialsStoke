@@ -1,3 +1,4 @@
 <resources>
     <string name="app_name">Materials Stoke</string>
+    <string name="pending_work_widget_description">Shows pending and in-progress site work assignments</string>
 </resources>

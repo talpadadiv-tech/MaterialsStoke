@@ -60,6 +60,7 @@ class DemoInventoryRepository(private val context: Context) : InventoryRepositor
             role = role,
             isDemo = true
         )
+        PendingWorkWidgetStore.saveAndNotify(context, _workAssignments.value)
     }
 
     override suspend fun adjustQuantity(material: MaterialItem, delta: Double): Result<Unit> {
@@ -342,6 +343,7 @@ class DemoInventoryRepository(private val context: Context) : InventoryRepositor
             }
         }
         persist()
+        PendingWorkWidgetStore.saveAndNotify(context, _workAssignments.value)
         return Result.success(Unit)
     }
 
@@ -361,6 +363,7 @@ class DemoInventoryRepository(private val context: Context) : InventoryRepositor
             }
         }
         persist()
+        PendingWorkWidgetStore.saveAndNotify(context, _workAssignments.value)
         return Result.success(Unit)
     }
 
@@ -368,6 +371,7 @@ class DemoInventoryRepository(private val context: Context) : InventoryRepositor
         _session.value ?: return Result.failure(IllegalStateException("Not signed in"))
         _workAssignments.value = _workAssignments.value.filterNot { it.id == assignmentId }
         persist()
+        PendingWorkWidgetStore.saveAndNotify(context, _workAssignments.value)
         return Result.success(Unit)
     }
 
@@ -489,6 +493,7 @@ class DemoInventoryRepository(private val context: Context) : InventoryRepositor
 
     override fun signOut() {
         _session.value = null
+        PendingWorkWidgetStore.clearAndNotify(context)
     }
 
     private fun loadOrSeed() {
