@@ -36,34 +36,28 @@
 
         <TextView
             android:id="@+id/widget_count"
-            android:layout_width="wrap_content"
+            android:layout_width="0dp"
             android:layout_height="wrap_content"
+            android:layout_weight="1"
             android:text="0"
             android:textColor="#3B5998"
             android:textSize="17sp"
             android:textStyle="bold" />
 
-        <View
-            android:layout_width="0dp"
-            android:layout_height="1dp"
-            android:layout_weight="1" />
-
-        <ImageButton
+        <ImageView
             android:id="@+id/widget_btn_refresh"
             android:layout_width="36dp"
             android:layout_height="36dp"
-            android:background="@android:color/transparent"
             android:contentDescription="Refresh pending work"
             android:padding="6dp"
             android:scaleType="centerInside"
             android:src="@drawable/ic_widget_refresh" />
 
-        <ImageButton
+        <ImageView
             android:id="@+id/widget_btn_add"
             android:layout_width="36dp"
             android:layout_height="36dp"
             android:layout_marginStart="4dp"
-            android:background="@android:color/transparent"
             android:contentDescription="Add work"
             android:padding="5dp"
             android:scaleType="centerInside"

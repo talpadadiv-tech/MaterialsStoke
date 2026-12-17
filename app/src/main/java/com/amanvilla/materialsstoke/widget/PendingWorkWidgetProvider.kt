@@ -99,7 +99,6 @@ class PendingWorkWidgetProvider : AppWidgetProvider() {
             if (widgetIds.isEmpty()) return
 
             updateWidgets(appContext, manager, widgetIds)
-            manager.notifyAppWidgetViewDataChanged(widgetIds, R.id.widget_work_list)
         }
 
         private fun updateWidgets(
@@ -171,6 +170,7 @@ class PendingWorkWidgetProvider : AppWidgetProvider() {
 
                 appWidgetManager.updateAppWidget(widgetId, views)
             }
+            appWidgetManager.notifyAppWidgetViewDataChanged(appWidgetIds, R.id.widget_work_list)
         }
 
         private fun createOpenWorkPendingIntent(
